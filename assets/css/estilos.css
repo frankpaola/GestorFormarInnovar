@@ -1,0 +1,47 @@
+/* Fix para navbar */
+body {
+    padding-top: 56px; /* Altura del navbar */
+}
+
+/* Evita que el contenido se esconda bajo el navbar */
+main {
+    min-height: calc(100vh - 56px);
+}
+
+/* Estilos para el formulario */
+.form-section {
+    background-color: #f8f9fa;
+    border-radius: 0.5rem;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid #dee2e6;
+}
+
+/* Responsive fixes */
+@media (max-width: 768px) {
+    .input-group {
+        flex-wrap: wrap;
+    }
+    .input-group > * {
+        width: 100% !important;
+        margin-bottom: 0.5rem;
+    }
+}
+
+/* Estilos para las firmas */
+.firma-docente {
+    border: 1px dashed #ccc;
+    padding: 15px;
+    border-radius: 5px;
+}
+
+.firma-docente .remover-firma {
+    font-size: 0.8rem;
+    padding: 0.15rem 0.5rem;
+}
+
+.card-title {
+    font-size: 0.9rem;
+    font-weight: bold;
+    margin-bottom: 0.5rem;
+}
