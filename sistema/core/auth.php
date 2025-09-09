@@ -76,6 +76,18 @@ function redirigirSegunRol() {
         case 'docente':
             header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/docente.php');
             break;
+        case 'coordinador':
+            header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/coordinador.php');
+            break;
+        case 'rectoria':
+            header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/rectoria.php');
+            break;
+        case 'gerencia':
+            header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/gerencia.php');
+            break;
+        case 'orientador':
+            header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/orientador.php');
+            break;
         default:
             header('Location: ' . BASE_URL . 'index.php');
     }

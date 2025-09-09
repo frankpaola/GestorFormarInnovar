@@ -161,6 +161,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_director_grado.php';
             </div>
             
             <!-- Tarjeta de Módulo Tickets (próximamente) -->
+            <!-- Tarjeta de Módulo Tickets -->
             <div class="col-md-6">
                 <div class="card h-100 card-2">
                     <div class="card-body text-center p-4">
@@ -169,9 +170,9 @@ include_once TEMPLATES_DIR . 'navbars/navbar_director_grado.php';
                         </div>
                         <h5 class="card-title mb-3">Módulo de Tickets</h5>
                         <p class="card-text mb-4">Sistema de gestión de tickets y soporte</p>
-                        <span class="btn-card-disabled">
-                            <i class="fas fa-clock me-1"></i> Próximamente
-                        </span>
+                        <a href="<?= BASE_URL ?>sistema/modulos/tickets/gestion_tickets.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Tickets
+                        </a>
                     </div>
                 </div>
             </div>

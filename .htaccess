@@ -1,0 +1,11 @@
+RewriteEngine On
+RewriteBase /GestorFormarInnovar/
+
+# Ocultar .php de las rutas
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}\.php -f
+RewriteRule ^(.+?)/?$ $1.php [L]
+
+# Reglas personalizadas
+RewriteRule ^formulario$ sistema/modulos/tickets/formulario_publico.php [L]
+RewriteRule ^tickets/gestion$ sistema/modulos/tickets/gestion_tickets.php [L]

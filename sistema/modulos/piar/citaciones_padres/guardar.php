@@ -2,7 +2,7 @@
 require_once '../../../config/paths.php';
 require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /GestorFormarInnovar/sistema/modulos/piar/citaciones_padres/citaciones_padres.php');

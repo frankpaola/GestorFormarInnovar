@@ -8,7 +8,7 @@ if (!file_exists($tcpdf_path)) {
     die("Error: No se encuentra TCPDF en: " . $tcpdf_path);
 }
 require_once $tcpdf_path;
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if (!isset($_GET['id'])) {
     header('Location: ../citaciones_padres.php');

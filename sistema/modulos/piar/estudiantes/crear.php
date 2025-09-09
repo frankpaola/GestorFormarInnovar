@@ -1,7 +1,7 @@
 <?php
 require_once '../../../core/auth.php';
 require_once '../../../core/db.php';
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 ?>
 
 <!DOCTYPE html>

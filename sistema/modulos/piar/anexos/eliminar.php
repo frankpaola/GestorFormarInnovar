@@ -1,7 +1,7 @@
 <?php
 require_once '../../../core/auth.php';
 require_once '../../../core/db.php';
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if (!isset($_GET['id'])) {
     $_SESSION['error'] = 'No se especificó el PIAR a eliminar';

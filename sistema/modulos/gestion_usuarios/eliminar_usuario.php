@@ -1,7 +1,7 @@
 <?php
-require_once '../../../core/auth.php';
-require_once '../../../core/db.php';
-verificarRol('superusuario');
+require_once '../../core/auth.php';
+require_once '../../core/db.php';
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if (!isset($_GET['id'])) {
     header('Location: gestion_usuarios.php');

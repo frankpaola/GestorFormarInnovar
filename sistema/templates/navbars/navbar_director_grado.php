@@ -56,9 +56,8 @@ if (file_exists($paths_file)) {
 
                         <!-- Tickets -->
                         <li>
-                            <a class="dropdown-item disabled" href="#">
+                            <a class="dropdown-item" href="<?= BASE_URL ?>sistema/modulos/tickets/gestion_tickets.php">
                                 <i class="fas fa-ticket-alt me-2"></i>Módulo de Tickets
-                                <span class="badge bg-secondary ms-2">Próximamente</span>
                             </a>
                         </li>
                     </ul>

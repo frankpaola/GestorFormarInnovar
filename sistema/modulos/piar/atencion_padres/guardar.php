@@ -1,7 +1,7 @@
 <?php
 require_once '../../includes/auth.php';
 require_once '../../includes/db.php';
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: crear.php');

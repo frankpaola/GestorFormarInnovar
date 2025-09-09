@@ -5,7 +5,7 @@ if (!file_exists(CORE_DIR . 'auth.php')) {
 }
 require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
-verificarRol(['superusuario', 'director_grado']);
+verificarRol(['superusuario', 'director_grado','coordinador','orientador','rectoria','gerencia', 'gerencia']);
 
 $piarId = intval($_GET['id']);
 

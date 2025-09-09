@@ -94,22 +94,9 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             color: white;
         }
         
-        .btn-card-disabled {
-            background: #6c757d;
-            border: none;
-            border-radius: 30px;
-            padding: 10px 25px;
-            font-weight: 500;
-            letter-spacing: 0.5px;
-            color: white;
-            cursor: not-allowed;
-            display: inline-block;
-        }
-        
         .card-icon {
             font-size: 2.5rem;
             margin-bottom: 1rem;
-            color: var(--primary-color);
         }
         
         .card-1 {
@@ -128,10 +115,12 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             color: #6c757d;
         }
         
-        .logout-btn {
-            border-radius: 30px;
-            padding: 5px 15px;
-            font-weight: 500;
+        .card-3 {
+            border-top-color: var(--success-color);
+        }
+        
+        .card-3 .card-icon {
+            color: var(--success-color);
         }
     </style>
 </head>
@@ -145,7 +134,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
         
         <div class="row g-4">
             <!-- Tarjeta de Módulo PIAR -->
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <div class="card h-100 card-1">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
@@ -160,18 +149,34 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                 </div>
             </div>
             
-            <!-- Tarjeta de Módulo Tickets (próximamente) -->
-            <div class="col-md-6">
+            <!-- Tarjeta de Módulo Tickets -->
+            <div class="col-md-4">
                 <div class="card h-100 card-2">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
                             <i class="fas fa-ticket-alt"></i>
                         </div>
                         <h5 class="card-title mb-3">Módulo de Tickets</h5>
-                        <p class="card-text mb-4">Sistema de gestión de tickets y soporte</p>
-                        <span class="btn-card-disabled">
-                            <i class="fas fa-clock me-1"></i> Próximamente
-                        </span>
+                        <p class="card-text mb-4">Sistema de gestión de tickets y soporte a padres</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/tickets/dashboard.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Tickets
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tarjeta de Gestión de Usuarios -->
+            <div class="col-md-4">
+                <div class="card h-100 card-3">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-users-cog"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Gestión de Usuarios</h5>
+                        <p class="card-text mb-4">Administra los usuarios y permisos del sistema</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/gestion_usuarios/gestion_usuarios.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Gestionar Usuarios
+                        </a>
                     </div>
                 </div>
             </div>

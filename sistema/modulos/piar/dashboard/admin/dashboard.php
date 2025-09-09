@@ -1,14 +1,14 @@
 <?php
 require_once '../../../../core/auth.php';
 require_once '../../../../core/db.php';
-verificarRol('superusuario');
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Superusuario - PIAR App</title>
+    <title>PIAR App</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -88,26 +88,18 @@ verificarRol('superusuario');
         }
         
         .card-1 {
-            border-top-color: var(--primary-color);
-        }
-        
-        .card-1 .card-icon {
-            color: var(--primary-color);
-        }
-        
-        .card-2 {
             border-top-color: var(--success-color);
         }
         
-        .card-2 .card-icon {
+        .card-1 .card-icon {
             color: var(--success-color);
         }
         
-        .card-3 {
+        .card-2 {
             border-top-color: var(--warning-color);
         }
         
-        .card-3 .card-icon {
+        .card-2 .card-icon {
             color: var(--warning-color);
         }
         
@@ -123,27 +115,13 @@ verificarRol('superusuario');
     
     <div class="container py-4">
         <div class="dashboard-header">
-            <h2 class="mb-0"><i class="fas fa-tachometer-alt me-2 text-primary"></i> Panel de Superusuario</h2>
+            <h2 class="mb-0"><i class="fas fa-tachometer-alt me-2 text-primary"></i> Panel de PIAR</h2>
         </div>
         
         <div class="row g-4">
-            <div class="col-md-4">
+            <!-- Tarjeta de Gestión PIAR -->
+            <div class="col-md-6">
                 <div class="card h-100 card-1">
-                    <div class="card-body text-center p-4">
-                        <div class="card-icon">
-                            <i class="fas fa-users-cog"></i>
-                        </div>
-                        <h5 class="card-title mb-3">Gestión de Usuarios</h5>
-                        <p class="card-text mb-4">Administra los usuarios y permisos del sistema</p>
-                        <a href="../../../../roles/admin/gestion_usuarios/gestion_usuarios.php" class="btn btn-primary btn-card">
-                            <i class="fas fa-arrow-right me-1"></i> Acceder
-                        </a>
-                    </div>
-                </div>
-            </div>
-            
-            <div class="col-md-4">
-                <div class="card h-100 card-2">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
                             <i class="fas fa-clipboard-list"></i>
@@ -157,8 +135,9 @@ verificarRol('superusuario');
                 </div>
             </div>
             
-            <div class="col-md-4">
-                <div class="card h-100 card-3">
+            <!-- Tarjeta de Atención a Padres -->
+            <div class="col-md-6">
+                <div class="card h-100 card-2">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
                             <i class="fas fa-user-friends"></i>

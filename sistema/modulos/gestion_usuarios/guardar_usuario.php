@@ -1,7 +1,7 @@
 <?php
-require_once '../../../core/auth.php';
-require_once '../../../core/db.php';
-verificarRol('superusuario');
+require_once '../../core/auth.php';
+require_once '../../core/db.php';
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: gestion_usuarios.php');
@@ -11,12 +11,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $id = $_POST['usuario_id'] ?? null;
 $username = $_POST['username'];
 $nombre_completo = $_POST['nombre_completo'];
+$email = $_POST['email'];
+$telefono = $_POST['telefono'];
 $rol = $_POST['rol'];
 $password = $_POST['password'];
 
 // Validaciones básicas
-if (empty($username) || empty($nombre_completo) || empty($rol)) {
+if (empty($username) || empty($nombre_completo) || empty($email) || empty($telefono) || empty($rol)) {
     $_SESSION['error'] = 'Todos los campos son requeridos';
+    header('Location: gestion_usuarios.php');
+    exit;
+}
+
+// Validar formato de email
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    $_SESSION['error'] = 'El formato del email no es válido';
     header('Location: gestion_usuarios.php');
     exit;
 }
@@ -26,11 +35,11 @@ try {
         // Actualizar usuario existente
         if (!empty($password)) {
             $password_hash = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare("UPDATE usuarios SET username = ?, nombre_completo = ?, rol = ?, password = ? WHERE id = ?");
-            $stmt->execute([$username, $nombre_completo, $rol, $password_hash, $id]);
+            $stmt = $pdo->prepare("UPDATE usuarios SET username = ?, nombre_completo = ?, email = ?, telefono = ?, rol = ?, password = ? WHERE id = ?");
+            $stmt->execute([$username, $nombre_completo, $email, $telefono, $rol, $password_hash, $id]);
         } else {
-            $stmt = $pdo->prepare("UPDATE usuarios SET username = ?, nombre_completo = ?, rol = ? WHERE id = ?");
-            $stmt->execute([$username, $nombre_completo, $rol, $id]);
+            $stmt = $pdo->prepare("UPDATE usuarios SET username = ?, nombre_completo = ?, email = ?, telefono = ?, rol = ? WHERE id = ?");
+            $stmt->execute([$username, $nombre_completo, $email, $telefono, $rol, $id]);
         }
         $_SESSION['mensaje'] = 'Usuario actualizado correctamente';
     } else {
@@ -42,8 +51,8 @@ try {
         }
         
         $password_hash = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $pdo->prepare("INSERT INTO usuarios (username, password, nombre_completo, rol) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$username, $password_hash, $nombre_completo, $rol]);
+        $stmt = $pdo->prepare("INSERT INTO usuarios (username, password, nombre_completo, email, telefono, rol) VALUES (?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$username, $password_hash, $nombre_completo, $email, $telefono, $rol]);
         $_SESSION['mensaje'] = 'Usuario creado correctamente';
     }
 } catch (PDOException $e) {
