@@ -11,19 +11,20 @@ $db_name = 'gestion_educativa';
 $email_config = [
     'smtp_server' => 'smtp.gmail.com',
     'smtp_port' => 587,
-    'email_user' => '',
-    'email_password' => ''
+    'email_user' => 'andrescortes0422@gmail.com',
+    'email_password' => 'znrl xccm fsjq hcwr'
 ];
 
 // URL del logo del colegio
 $logo_url = "https://formarinnovargrupo.com/wp-content/uploads/2023/09/GFI-2023-arbol-2.png";
 
-// Tiempos de respuesta según el tipo de ticket
+// Tiempos de respuesta según el tipo de ticket (EN DÍAS HÁBILES)
 $tiempos_respuesta = [
-    'sugerencia' => '10 horas',
-    'peticion' => '15 horas',
-    'queja' => '24 horas',
-    'reclamo' => '24 horas'
+    'sugerencia' => '10 días hábiles',
+    'peticion' => '10 días hábiles',
+    'queja' => '15 días hábiles',
+    'reclamo' => '15 días hábiles',
+    'felicitacion' => ''
 ];
 
 // Obtener ticket_id desde argumentos de línea de comandos o GET
@@ -39,10 +40,10 @@ if ($conn->connect_error) {
     die("Error de conexión: " . $conn->connect_error);
 }
 
-// Obtener datos del ticket
+// Obtener datos del ticket con información de sede
 $query = "
     SELECT t.*, u.nombre_completo as destinatario, u.email as email_destinatario,
-           u.telefono as telefono_destinatario
+           u.telefono as telefono_destinatario, u.rol as rol_destinatario
     FROM tickets t
     JOIN usuarios u ON t.usuario_destino_id = u.id
     WHERE t.id = ?
@@ -58,12 +59,32 @@ if (!$ticket) {
     die("Ticket no encontrado");
 }
 
+// Obtener el correo de rectoría de la misma sede
+$query_rectoria = "
+    SELECT email, nombre_completo 
+    FROM usuarios 
+    WHERE rol = 'rectoria' 
+    AND sede = ? 
+    AND email IS NOT NULL 
+    AND email != ''
+    LIMIT 1
+";
+
+$stmt_rectoria = $conn->prepare($query_rectoria);
+$stmt_rectoria->bind_param("s", $ticket['sede']);
+$stmt_rectoria->execute();
+$result_rectoria = $stmt_rectoria->get_result();
+$rectoria = $result_rectoria->fetch_assoc();
+
+$email_rectoria = $rectoria['email'] ?? null;
+$nombre_rectoria = $rectoria['nombre_completo'] ?? 'Rectoría';
+
 // Obtener tiempo de respuesta según el tipo
 $tipo_ticket = $ticket['tipo'];
-$tiempo_respuesta = $tiempos_respuesta[$tipo_ticket] ?? '48 horas';
+$tiempo_respuesta = $tiempos_respuesta[$tipo_ticket] ?? '10 días hábiles';
 
 // Función para enviar email
-function enviarEmail($to, $subject, $html_body, $email_config) {
+function enviarEmail($to, $subject, $html_body, $email_config, $cc = null) {
     require_once __DIR__ . '/../../../vendor/phpmailer/phpmailer/src/PHPMailer.php';
     require_once __DIR__ . '/../../../vendor/phpmailer/phpmailer/src/SMTP.php';
     require_once __DIR__ . '/../../../vendor/phpmailer/phpmailer/src/Exception.php';
@@ -85,6 +106,11 @@ function enviarEmail($to, $subject, $html_body, $email_config) {
         $mail->setFrom($email_config['email_user'], 'Formar Innovar Colegio Campestre');
         $mail->addAddress($to);
         
+        // Agregar CC si se especifica
+        if ($cc) {
+            $mail->addCC($cc);
+        }
+        
         // Contenido del email
         $mail->isHTML(true);
         $mail->Subject = $subject;
@@ -99,11 +125,12 @@ function enviarEmail($to, $subject, $html_body, $email_config) {
 }
 
 // Plantilla de email
-function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
+function getEmailTemplate($content, $is_confirmation = false, $logo_url, $is_felicitacion = false) {
     $color_primary = "#2c5aa0";
     $color_success = "#2c5aa0";
+    $color_felicitacion = "#2c5aa0";
     
-    $header_color = $is_confirmation ? $color_success : $color_primary;
+    $header_color = $is_felicitacion ? $color_felicitacion : ($is_confirmation ? $color_success : $color_primary);
     
     return "
     <!DOCTYPE html>
@@ -182,16 +209,16 @@ function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
                 border: 1px solid #e9ecef;
             }
             .message-box { 
-                background: #fff3cd; 
+                background: " . ($is_felicitacion ? '#fce4ec' : '#fff3cd') . "; 
                 padding: 20px; 
                 border-radius: 8px; 
                 margin: 20px 0; 
-                border: 2px solid #ffeaa7;
+                border: 2px solid " . ($is_felicitacion ? '#f8bbd9' : '#ffeaa7') . ";
                 font-size: 16px;
             }
             .button { 
                 display: inline-block; 
-                background: $color_primary; 
+                background: $header_color; 
                 color: white !important; 
                 padding: 14px 28px; 
                 text-decoration: none; 
@@ -216,7 +243,7 @@ function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
                 font-size: 14px;
             }
             .highlight { 
-                color: $color_primary; 
+                color: $header_color; 
                 font-weight: bold; 
             }
             p, li {
@@ -230,6 +257,33 @@ function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
                 background: #fafafa;
                 border-radius: 6px;
                 border: 1px solid #eee;
+            }
+            .cc-notice {
+                background: #e3f2fd;
+                padding: 10px;
+                border-radius: 5px;
+                margin: 10px 0;
+                font-size: 14px;
+                text-align: center;
+                border-left: 4px solid #2196f3;
+            }
+            .ley-notice {
+                background: #fff3e0;
+                padding: 15px;
+                border-radius: 5px;
+                margin: 20px 0;
+                font-size: 14px;
+                text-align: center;
+                border-left: 4px solid #ff9800;
+                font-style: italic;
+            }
+            .agradecimiento {
+                background: linear-gradient(135deg, #e8f5e8, #c8e6c9);
+                padding: 25px;
+                border-radius: 8px;
+                margin: 20px 0;
+                text-align: center;
+                border: 2px solid #2c5aa0;
             }
         </style>
     </head>
@@ -250,7 +304,7 @@ function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
             <div class='footer'>
                 <p>🏫 <strong>Formar Innovar Colegio Campestre</strong></p>
                 <p style='margin-top: 15px; opacity: 0.8; font-size: 12px;'>
-                    © 2025 Todos los derechos reservados. Mensaje automático.
+                    © En atención a lo dispuesto en la Ley 1755 de 2015, esta comunicación se ajusta a los términos legales establecidos.
                 </p>
             </div>
         </div>
@@ -259,7 +313,7 @@ function getEmailTemplate($content, $is_confirmation = false, $logo_url) {
     ";
 }
 
-// Email para destinatario (docente/admin)
+// CONTENIDO PARA DESTINATARIO (DOCENTE/ADMIN) - SIN MENCIÓN DE COPIA A RECTORÍA
 $content_destinatario = "
 <h2>📩 Nuevo Ticket Recibido</h2>
 
@@ -270,8 +324,12 @@ $content_destinatario = "
     <p><span class='highlight'>📞 Teléfono:</span> {$ticket['telefono_padre']}</p>
     <p><span class='highlight'>👨‍🎓 Estudiante:</span> {$ticket['nombre_estudiante']}</p>
     <p><span class='highlight'>📚 Grado:</span> {$ticket['grado_estudiante']}</p>
-    <p><span class='highlight'>📋 Tipo:</span> {$ticket['tipo']}</p>
-    <p><span class='highlight'>⏰ Tiempo de respuesta:</span> <strong style='color: #e74c3c;'>$tiempo_respuesta</strong></p>
+    <p><span class='highlight'>📋 Tipo:</span> " . ucfirst($ticket['tipo']) . "</p>
+    <p><span class='highlight'>🏫 Sede:</span> {$ticket['sede']}</p>
+    <p><span class='highlight'>👤 Destinatario:</span> <strong>{$ticket['destinatario']} ({$ticket['rol_destinatario']})</strong></p>
+    " . ($ticket['tipo'] === 'felicitacion' ? 
+    "<p><span class='highlight'>💌 Tipo de mensaje:</span> <strong style='color: #e91e63;'>Felicitación (no requiere respuesta)</strong></p>" :
+    "<p><span class='highlight'>⏰ Tiempo de respuesta:</span> <strong style='color: #e74c3c;'>$tiempo_respuesta</strong></p>") . "
 </div>
 
 <div class='message-box'>
@@ -279,33 +337,45 @@ $content_destinatario = "
     <p>{$ticket['mensaje']}</p>
 </div>
 
+" . ($ticket['tipo'] === 'felicitacion' ? "
+<div style='text-align: center; margin: 25px 0;'>
+    <div style='background: #fce4ec; padding: 20px; border-radius: 8px; border: 2px solid #f8bbd9;'>
+        <h4 style='color: #e91e63;'>❤️ Mensaje de Felicitación</h4>
+        <p>Este es un mensaje de felicitación. No requiere respuesta formal, pero será agradecido.</p>
+    </div>
+</div>
+" : "
 <div style='text-align: center; margin: 25px 0;'>
     <a href='http://localhost/GestorFormarInnovar/sistema/modulos/tickets/gestion_tickets.php' class='button'>
        📋 Responder en el Sistema
     </a>
     <p style='color: #555; font-size: 15px; margin-top: 12px;'>
-        Por favor responda dentro de las próximas <strong>$tiempo_respuesta</strong>.
+        Por favor responda dentro del plazo establecido: <strong>$tiempo_respuesta</strong>
     </p>
 </div>
+") . "
 ";
 
-// Email para remitente (padre) - confirmación
+// CONTENIDO PARA REMITENTE (PADRE) - CONFIRMACIÓN MEJORADA
 $content_remitente = "
 <h2>✅ Confirmación de Recepción</h2>
 
 <div style='background: #d4edda; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0;'>
     <p style='font-size: 18px; margin: 0; font-weight: bold;'>
-        Hemos recibido su {$ticket['tipo']} exitosamente
+        " . ($ticket['tipo'] === 'felicitacion' ? '¡Felicitación enviada exitosamente!' : '¡Ticket creado exitosamente!') . "
     </p>
 </div>
 
 <div class='info-box'>
     <p><span class='highlight'>🎫 Código de ticket:</span> {$ticket['codigo_ticket']}</p>
-    <p><span class='highlight'>📋 Asunto:</span> {$ticket['tipo']}</p>
+    <p><span class='highlight'>📋 Asunto:</span> " . ucfirst($ticket['tipo']) . "</p>
     <p><span class='highlight'>👨‍🎓 Estudiante:</span> {$ticket['nombre_estudiante']} - {$ticket['grado_estudiante']}</p>
-    <p><span class='highlight'>👤 Destinatario:</span> {$ticket['destinatario']}</p>
+    <p><span class='highlight'>👤 Destinatario:</span> {$ticket['destinatario']} ({$ticket['rol_destinatario']})</p>
+    <p><span class='highlight'>🏫 Sede:</span> {$ticket['sede']}</p>
     <p><span class='highlight'>📅 Fecha de envío:</span> {$ticket['fecha_creacion']}</p>
-    <p><span class='highlight'>⏰ Tiempo estimado de respuesta:</span> <strong style='color: #2c5aa0;'>$tiempo_respuesta</strong></p>
+    " . ($ticket['tipo'] === 'felicitacion' ? 
+    "<p><span class='highlight'>💌 Proceso:</span> <strong style='color: #e91e63;'>Será revisado y agradecido</strong></p>" :
+    "<p><span class='highlight'>⏰ Tiempo estimado de respuesta:</span> <strong style='color: #2c5aa0;'>$tiempo_respuesta</strong></p>") . "
 </div>
 
 <div class='message-box'>
@@ -313,29 +383,94 @@ $content_remitente = "
     <p>{$ticket['mensaje']}</p>
 </div>
 
+" . ($ticket['tipo'] === 'felicitacion' ? "
+<div style='background: #fce4ec; padding: 20px; border-radius: 8px; margin: 20px 0;'>
+    <h4>❤️ ¿Qué sigue con su felicitación?</h4>
+    <p>• Su mensaje será compartido con el destinatario y el equipo directivo</p>
+    <p>• Recibirá un mensaje de agradecimiento en las próximas horas</p>
+    <p>• No requiere respuesta formal</p>
+</div>
+" : "
 <div style='background: #e3f2fd; padding: 20px; border-radius: 8px; margin: 20px 0;'>
     <h4>📨 ¿Qué sigue?</h4>
     <p>• Recibirá una respuesta de <strong>{$ticket['destinatario']}</strong> en un plazo máximo de <strong>$tiempo_respuesta</strong></p>
     <p>• Conservé el código: <strong>{$ticket['codigo_ticket']}</strong></p>
 </div>
+") . "
 
 <p style='text-align: center; color: #666; font-size: 15px;'>
     Gracias por confiar en Formar Innovar Colegio Campestre. 🎓
 </p>
 ";
 
-// Enviar emails
+// ENVIAR EMAILS PRINCIPALES
 $html_destinatario = getEmailTemplate($content_destinatario, false, $logo_url);
 $html_remitente = getEmailTemplate($content_remitente, true, $logo_url);
 
-$envio1 = enviarEmail($ticket['email_destinatario'], "Nuevo Ticket #{$ticket['codigo_ticket']}", $html_destinatario, $email_config);
-$envio2 = enviarEmail($ticket['email_padre'], "Confirmación Ticket #{$ticket['codigo_ticket']}", $html_remitente, $email_config);
+echo "Iniciando envío de emails...<br>";
 
-if ($envio1 && $envio2) {
-    echo "Notificaciones enviadas para ticket #{$ticket['codigo_ticket']}";
+// 1. ENVIAR AL DESTINATARIO PRINCIPAL
+$envio1 = enviarEmail(
+    $ticket['email_destinatario'], 
+    "Nuevo Ticket #{$ticket['codigo_ticket']} - {$ticket['sede']}", 
+    $html_destinatario, 
+    $email_config
+);
+
+if ($envio1) {
+    echo "✅ Email enviado al destinatario: {$ticket['email_destinatario']}<br>";
 } else {
-    echo "Error al enviar notificaciones";
+    echo "❌ Error enviando al destinatario<br>";
 }
 
+// 2. ENVIAR CONFIRMACIÓN AL REMITENTE (ESTE ES EL QUE FALLA)
+$envio2 = enviarEmail(
+    $ticket['email_padre'], 
+    "Confirmación Ticket #{$ticket['codigo_ticket']}", 
+    $html_remitente, 
+    $email_config
+);
+
+if ($envio2) {
+    echo "✅ Email de confirmación enviado al remitente: {$ticket['email_padre']}<br>";
+} else {
+    echo "❌ Error enviando confirmación al remitente<br>";
+}
+
+// 3. ENVIAR COPIA A RECTORÍA
+$envio3 = true;
+if ($email_rectoria) {
+    $envio3 = enviarEmail(
+        $email_rectoria,
+        "[COPIA] Ticket #{$ticket['codigo_ticket']} - {$ticket['sede']} - Para: {$ticket['destinatario']}",
+        $html_destinatario,
+        $email_config
+    );
+    
+    if ($envio3) {
+        echo "✅ Copia enviada a rectoría: $email_rectoria<br>";
+    } else {
+        echo "❌ Error enviando copia a rectoría<br>";
+    }
+}
+
+// 4. PROGRAMAR AGRADECIMIENTO PARA FELICITACIONES 
+if ($ticket['tipo'] === 'felicitacion') {
+    echo "Programando agradecimiento para felicitación...<br>";
+    
+    // Ejecutar en segundo plano después de 2 minutos
+    $script_path = __DIR__ . '/notificar_agradecimiento.php';
+    $command = "php \"$script_path\" $ticket_id > nul 2>&1";
+    
+    if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+        pclose(popen("start /B " . $command, "r"));
+    } else {
+        shell_exec($command . " &");
+    }
+    
+    echo "✅ Agradecimiento programado para enviarse en 2 minutos<br>";
+}
+
+echo "Proceso de notificación completado.<br>";
 $conn->close();
 ?>

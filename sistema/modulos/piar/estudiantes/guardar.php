@@ -1,6 +1,7 @@
 <?php
 require_once '../../../core/auth.php';
 require_once '../../../core/db.php';
+require_once '../../../core/sedes.php'; // ← NUEVO: Incluir funciones de sede
 verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -8,11 +9,28 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// ← NUEVO: Obtener sede del usuario actual
+$sede_usuario = obtenerSedeUsuario($_SESSION['usuario_id'], $pdo);
+
 // Recoger datos del formulario
 $documento = $_POST['documento'] ?? '';
 $tipo_documento = $_POST['tipo_documento'] ?? '';
 $nombres = $_POST['nombres'] ?? '';
 $apellidos = $_POST['apellidos'] ?? '';
+$sede = $_POST['sede'] ?? ''; // ← NUEVO: Campo sede
+
+// ← NUEVO: Validar permisos de sede
+if ($sede_usuario !== 'Todas') {
+    // Si el usuario tiene sede específica, usar esa sede
+    $sede = $sede_usuario;
+} else {
+    // Si es superadmin, validar que haya seleccionado sede
+    if (empty($sede)) {
+        $_SESSION['error'] = 'Debe seleccionar una sede';
+        header('Location: crear.php');
+        exit;
+    }
+}
 
 // Validaciones básicas
 if (empty($documento) || empty($nombres) || empty($apellidos)) {
@@ -32,15 +50,15 @@ try {
         exit;
     }
     
-    // Insertar nuevo estudiante (solo datos básicos)
+    // ← NUEVO: Insertar nuevo estudiante CON SEDE
     $stmt = $pdo->prepare("
         INSERT INTO estudiantes 
-        (documento, tipo_documento, nombres, apellidos) 
-        VALUES (?, ?, ?, ?)
+        (documento, tipo_documento, nombres, apellidos, sede) 
+        VALUES (?, ?, ?, ?, ?)
     ");
-    $stmt->execute([$documento, $tipo_documento, $nombres, $apellidos]);
+    $stmt->execute([$documento, $tipo_documento, $nombres, $apellidos, $sede]);
     
-    $_SESSION['mensaje'] = 'Estudiante registrado correctamente';
+    $_SESSION['mensaje'] = 'Estudiante registrado correctamente en la sede: ' . $sede;
     
     // Redirigir según origen
     if (isset($_POST['redirigir_a_piar'])) {

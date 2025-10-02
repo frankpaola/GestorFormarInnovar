@@ -1,7 +1,11 @@
 <?php
 require_once '../../../core/auth.php';
 require_once '../../../core/db.php';
+require_once '../../../core/sedes.php'; // Incluir el core de sedes
 verificarRol('director_grado');
+
+// Obtener la sede del usuario actual
+$sede_usuario = obtenerSedeUsuario($_SESSION['usuario_id'], $pdo);
 
 // Obtener parámetros de filtro
 $filtroEstudiante = $_GET['estudiante'] ?? '';
@@ -11,13 +15,17 @@ $filtroAnio = $_GET['anio'] ?? '';
 // Construir consulta SQL con filtros
 $sql = "
     SELECT p.id, p.bimestre, p.año, 
-           e.documento, e.nombres, e.apellidos
+           e.documento, e.nombres, e.apellidos, e.sede
     FROM piars p
     JOIN estudiantes e ON p.estudiante_documento = e.documento
 ";
 
 $where = [];
 $params = [];
+
+// Aplicar filtro automático por sede - Directores solo ven estudiantes de su sede
+$where[] = "e.sede = ?";
+$params[] = $sede_usuario;
 
 if ($filtroEstudiante) {
     $where[] = "e.documento = ?";
@@ -40,11 +48,20 @@ if (!empty($where)) {
 
 $sql .= " ORDER BY p.año DESC, p.bimestre DESC";
 
-// Obtener lista de estudiantes para el filtro
-$estudiantes = $pdo->query("SELECT documento, nombres, apellidos FROM estudiantes ORDER BY nombres")->fetchAll();
+// Obtener lista de estudiantes para el filtro (solo de la sede del director)
+$estudiantes_query = "SELECT documento, nombres, apellidos, sede FROM estudiantes WHERE sede = ? ORDER BY nombres";
+$estudiantes_stmt = $pdo->prepare($estudiantes_query);
+$estudiantes_stmt->execute([$sede_usuario]);
+$estudiantes = $estudiantes_stmt->fetchAll();
 
-// Obtener años disponibles para filtro
-$anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetchAll(PDO::FETCH_COLUMN);
+// Obtener años disponibles para filtro (solo de la sede del director)
+$anios_query = "SELECT DISTINCT p.año FROM piars p 
+                JOIN estudiantes e ON p.estudiante_documento = e.documento 
+                WHERE e.sede = ? 
+                ORDER BY p.año DESC";
+$anios_stmt = $pdo->prepare($anios_query);
+$anios_stmt->execute([$sede_usuario]);
+$anios = $anios_stmt->fetchAll(PDO::FETCH_COLUMN);
 ?>
 
 <!DOCTYPE html>
@@ -70,13 +87,37 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
         }
         .badge-secondary { background-color: #6c757d; }
         .btn-anexo { min-width: 100px; }
+        .sede-indicator {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 0.3rem 0.8rem;
+            border-radius: 15px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .badge-sede {
+            background-color: #e8f4fd;
+            color: #0d6efd;
+            font-size: 0.7rem;
+            margin-left: 5px;
+        }
     </style>
 </head>
 <body>
     <?php include TEMPLATES_DIR . 'navbars/navbar_director_grado.php'; ?>
     
     <div class="container mt-4">
-        <h2 class="mb-4">PIAR Asignados</h2>
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2>PIAR Asignados</h2>
+                <small class="text-muted">
+                    <i class="bi bi-geo-alt me-1"></i>Sede: <?= $sede_usuario ?>
+                </small>
+            </div>
+            <span class="sede-indicator">
+                <i class="bi bi-building me-1"></i><?= $sede_usuario ?>
+            </span>
+        </div>
         
         <!-- Filtros -->
         <div class="filter-section">
@@ -126,9 +167,22 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
             <strong><i class="bi bi-info-circle"></i> Indicadores:</strong>
             <span class="badge bg-success me-2">Verde</span> Anexo disponible para edición
             <span class="badge bg-secondary me-2">Gris</span> Anexo no creado
+            <span class="badge badge-sede me-2">Sede</span> Filtrado automático por sede
         </div>
         
         <div class="card shadow">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Listado de PIAR - <?= $sede_usuario ?></h5>
+                <span class="badge bg-light text-dark">
+                    <i class="bi bi-list-check me-1"></i> 
+                    <?php
+                    $stmt_count = $pdo->prepare($sql);
+                    $stmt_count->execute($params);
+                    $total = $stmt_count->rowCount();
+                    echo $total . ' registro' . ($total !== 1 ? 's' : '');
+                    ?>
+                </span>
+            </div>
             <div class="card-body">
                 <div class="table-responsive">
                     <table class="table table-striped table-hover">
@@ -148,7 +202,13 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                             
                             if ($stmt->rowCount() === 0): ?>
                                 <tr>
-                                    <td colspan="5" class="text-center">No se encontraron PIAR con los filtros seleccionados</td>
+                                    <td colspan="5" class="text-center">
+                                        <?php if ($filtroEstudiante || $filtroBimestre || $filtroAnio): ?>
+                                            No se encontraron PIAR con los filtros seleccionados
+                                        <?php else: ?>
+                                            No hay PIAR registrados para la sede <?= $sede_usuario ?>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                             <?php endif;
                             
@@ -170,36 +230,78 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                                 }
                             ?>
                             <tr>
-                                <td><?= htmlspecialchars($piar['nombres'] . ' ' . $piar['apellidos']) ?></td>
+                                <td>
+                                    <div class="d-flex align-items-center">
+                                        <i class="bi bi-person-circle me-2 text-primary"></i>
+                                        <div>
+                                            <?= htmlspecialchars($piar['nombres'] . ' ' . $piar['apellidos']) ?>
+                                            <br>
+                                            <small class="text-muted">Sede: <?= $piar['sede'] ?></small>
+                                        </div>
+                                    </div>
+                                </td>
                                 <td><?= $piar['documento'] ?></td>
-                                <td>Bimestre <?= $piar['bimestre'] ?> - <?= $piar['año'] ?></td>
+                                <td>
+                                    <span class="badge bg-info text-dark">
+                                        Bimestre <?= $piar['bimestre'] ?> - <?= $piar['año'] ?>
+                                    </span>
+                                </td>
                                 <td>
                                     <?php foreach (['anexo1', 'anexo2', 'anexo3'] as $anexo): ?>
-                                        <?php $disponible = in_array($anexo, $anexos); ?>
-                                        <span class="badge bg-<?= $disponible ? 'success' : 'secondary' ?> me-1" 
-                                              title="<?= $disponible ? 'Anexo disponible para edición' : 'Anexo no creado' ?>">
-                                            <?= strtoupper($anexo) ?>
-                                            <?php if (!$disponible): ?>
-                                                <i class="bi bi-lock-fill"></i>
-                                            <?php endif; ?>
-                                        </span>
+                                        <?php 
+                                        $disponible = in_array($anexo, $anexos);
+                                        // Verificar disponibilidad según bimestre
+                                        $mostrar = true;
+                                        $disabled = false;
+                                        $tooltip = $disponible ? 'Anexo disponible para edición' : 'Anexo no creado';
+                                        
+                                        if ($piar['bimestre'] != 1 && $anexo == 'anexo1') {
+                                            $mostrar = false;
+                                        }
+                                        
+                                        if (!$disponible && $anexo == 'anexo1' && $piar['bimestre'] == 1) {
+                                            $tooltip = 'Anexo 1 no creado (solo disponible en primer bimestre)';
+                                        }
+                                        ?>
+                                        
+                                        <?php if ($mostrar): ?>
+                                            <span class="badge bg-<?= $disponible ? 'success' : 'secondary' ?> me-1" 
+                                                  title="<?= $tooltip ?>">
+                                                <?= strtoupper($anexo) ?>
+                                                <?php if (!$disponible): ?>
+                                                    <i class="bi bi-lock-fill"></i>
+                                                <?php endif; ?>
+                                            </span>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </td>
                                 <td>
                                     <div class="btn-group" role="group">
-                                        <a href="/GestorFormarInnovar/sistema/modulos/piar/anexos/anexo1.php?id=<?= $piar['id'] ?>" 
-                                           class="btn btn-sm btn-anexo btn-<?= in_array('anexo1', $anexos) ? 'primary' : 'outline-secondary disabled' ?>"
-                                           <?= !in_array('anexo1', $anexos) ? 'aria-disabled="true"' : '' ?>>
-                                            <i class="bi bi-pencil"></i> Anexo 1
-                                        </a>
+                                        <!-- Anexo 1 - Solo disponible en bimestre 1 -->
+                                        <?php if ($piar['bimestre'] == 1): ?>
+                                            <a href="/GestorFormarInnovar/sistema/modulos/piar/anexos/anexo1.php?id=<?= $piar['id'] ?>" 
+                                               class="btn btn-sm btn-anexo btn-<?= in_array('anexo1', $anexos) ? 'primary' : 'outline-secondary' ?>"
+                                               title="<?= in_array('anexo1', $anexos) ? 'Editar Anexo 1' : 'Anexo 1 no disponible' ?>">
+                                                <i class="bi bi-pencil"></i> Anexo 1
+                                            </a>
+                                        <?php else: ?>
+                                            <button class="btn btn-sm btn-anexo btn-outline-secondary disabled"
+                                                    title="Anexo 1 solo disponible en primer bimestre">
+                                                <i class="bi bi-lock"></i> Anexo 1
+                                            </button>
+                                        <?php endif; ?>
+                                        
+                                        <!-- Anexo 2 - Disponible en todos los bimestres -->
                                         <a href="/GestorFormarInnovar/sistema/modulos/piar/anexos/anexo2.php?id=<?= $piar['id'] ?>" 
-                                           class="btn btn-sm btn-anexo btn-<?= in_array('anexo2', $anexos) ? 'primary' : 'outline-secondary disabled' ?>"
-                                           <?= !in_array('anexo2', $anexos) ? 'aria-disabled="true"' : '' ?>>
+                                           class="btn btn-sm btn-anexo btn-<?= in_array('anexo2', $anexos) ? 'primary' : 'outline-secondary' ?>"
+                                           title="<?= in_array('anexo2', $anexos) ? 'Editar Anexo 2' : 'Anexo 2 no disponible' ?>">
                                             <i class="bi bi-pencil"></i> Anexo 2
                                         </a>
+                                        
+                                        <!-- Anexo 3 - Disponible en todos los bimestres -->
                                         <a href="/GestorFormarInnovar/sistema/modulos/piar/anexos/anexo3.php?id=<?= $piar['id'] ?>" 
-                                           class="btn btn-sm btn-anexo btn-<?= in_array('anexo3', $anexos) ? 'primary' : 'outline-secondary disabled' ?>"
-                                           <?= !in_array('anexo3', $anexos) ? 'aria-disabled="true"' : '' ?>>
+                                           class="btn btn-sm btn-anexo btn-<?= in_array('anexo3', $anexos) ? 'primary' : 'outline-secondary' ?>"
+                                           title="<?= in_array('anexo3', $anexos) ? 'Editar Anexo 3' : 'Anexo 3 no disponible' ?>">
                                             <i class="bi bi-pencil"></i> Anexo 3
                                         </a>
                                     </div>
@@ -211,8 +313,37 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                 </div>
             </div>
         </div>
+        
+        <!-- Información adicional -->
+        <div class="alert alert-warning mt-3">
+            <h6><i class="bi bi-info-circle me-2"></i>Información importante:</h6>
+            <ul class="mb-0">
+                <li>Solo puedes ver y gestionar PIAR de estudiantes de la sede <strong><?= $sede_usuario ?></strong></li>
+                <li>El <strong>Anexo 1</strong> solo está disponible para el primer bimestre</li>
+                <li>Los <strong>Anexos 2 y 3</strong> están disponibles para todos los bimestres</li>
+                <li>Los anexos en color <span class="badge bg-success">verde</span> están disponibles para edición</li>
+            </ul>
+        </div>
     </div>
     
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Mejorar la experiencia de usuario
+        document.addEventListener('DOMContentLoaded', function() {
+            // Agregar tooltips a los botones deshabilitados
+            const tooltipTriggerList = [].slice.call(document.querySelectorAll('[title]'));
+            const tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+            
+            // Prevenir clics en botones deshabilitados
+            document.querySelectorAll('.btn.disabled').forEach(btn => {
+                btn.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    return false;
+                });
+            });
+        });
+    </script>
 </body>
 </html>

@@ -180,6 +180,21 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                     </div>
                 </div>
             </div>
+
+                        <!-- Tarjeta de Gestor Docentes -->
+            <div class="col-md-4">
+                <div class="card h-100 card-4">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-chalkboard-teacher"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Gestor Docentes</h5>
+                        <p class="card-text mb-4">Accede al centro de gestión académica</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/gestor_docentes/dashboard.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Gestor Docentes
+                        </a>
+                    </div>
+                </div>
         </div>
     </div>
     

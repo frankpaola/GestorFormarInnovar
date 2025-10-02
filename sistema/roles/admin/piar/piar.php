@@ -1,7 +1,11 @@
 <?php
 require_once '../../../core/auth.php';
 require_once '../../../core/db.php';
+require_once '../../../core/sedes.php'; // Incluir el core de sedes
 verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
+
+// Obtener la sede del usuario actual
+$sede_usuario = obtenerSedeUsuario($_SESSION['usuario_id'], $pdo);
 
 // Procesar eliminación de estudiante
 if (isset($_GET['eliminar_estudiante'])) {
@@ -31,17 +35,30 @@ if (isset($_GET['eliminar_estudiante'])) {
 $filtroEstudiante = $_GET['estudiante'] ?? '';
 $filtroBimestre = $_GET['bimestre'] ?? '';
 $filtroAnio = $_GET['anio'] ?? '';
+$filtroSede = $_GET['sede'] ?? ''; // Nuevo filtro por sede
 
 // Construir consulta SQL con filtros
 $sql = "
     SELECT p.id, p.bimestre, p.año, 
-           e.documento, e.nombres, e.apellidos
+           e.documento, e.nombres, e.apellidos, e.sede
     FROM piars p
     JOIN estudiantes e ON p.estudiante_documento = e.documento
 ";
 
 $where = [];
 $params = [];
+
+// Aplicar filtro por sede - USUARIOS NORMALES solo ven su sede
+if ($sede_usuario !== 'Todas') {
+    $where[] = "e.sede = ?";
+    $params[] = $sede_usuario;
+} else {
+    // Superusuario: puede filtrar por sede si lo desea
+    if (!empty($filtroSede)) {
+        $where[] = "e.sede = ?";
+        $params[] = $filtroSede;
+    }
+}
 
 if ($filtroEstudiante) {
     $where[] = "e.documento = ?";
@@ -64,11 +81,40 @@ if (!empty($where)) {
 
 $sql .= " ORDER BY p.año DESC, p.bimestre DESC";
 
-// Obtener lista de estudiantes para el filtro
-$estudiantes = $pdo->query("SELECT documento, nombres, apellidos FROM estudiantes ORDER BY nombres")->fetchAll();
+// Obtener lista de estudiantes para el filtro (con filtro de sede)
+$estudiantes_query = "SELECT documento, nombres, apellidos, sede FROM estudiantes";
+$estudiantes_params = [];
 
-// Obtener años disponibles para filtro
-$anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetchAll(PDO::FETCH_COLUMN);
+if ($sede_usuario !== 'Todas') {
+    $estudiantes_query .= " WHERE sede = ?";
+    $estudiantes_params[] = $sede_usuario;
+}
+
+$estudiantes_query .= " ORDER BY nombres";
+$estudiantes_stmt = $pdo->prepare($estudiantes_query);
+$estudiantes_stmt->execute($estudiantes_params);
+$estudiantes = $estudiantes_stmt->fetchAll();
+
+// Obtener años disponibles para filtro (con filtro de sede)
+$anios_query = "SELECT DISTINCT p.año FROM piars p JOIN estudiantes e ON p.estudiante_documento = e.documento";
+$anios_params = [];
+
+if ($sede_usuario !== 'Todas') {
+    $anios_query .= " WHERE e.sede = ?";
+    $anios_params[] = $sede_usuario;
+}
+
+$anios_query .= " ORDER BY p.año DESC";
+$anios_stmt = $pdo->prepare($anios_query);
+$anios_stmt->execute($anios_params);
+$anios = $anios_stmt->fetchAll(PDO::FETCH_COLUMN);
+
+// Obtener sedes disponibles para el filtro (solo para superusuarios)
+$sedes_disponibles = [];
+if ($sede_usuario === 'Todas') {
+    $sedes_query = "SELECT DISTINCT sede FROM estudiantes WHERE sede IS NOT NULL ORDER BY sede";
+    $sedes_disponibles = $pdo->query($sedes_query)->fetchAll(PDO::FETCH_COLUMN);
+}
 ?>
 
 <!DOCTYPE html>
@@ -95,6 +141,20 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
         .badge-secondary { background-color: #6c757d; }
         .dropdown-estudiantes { max-height: 300px; overflow-y: auto; }
         .badge-disabled { opacity: 0.5; }
+        .badge-sede {
+            background-color: #e8f4fd;
+            color: #0d6efd;
+            font-size: 0.7rem;
+            margin-left: 5px;
+        }
+        .sede-indicator {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 0.3rem 0.8rem;
+            border-radius: 15px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
     </style>
 </head>
 <body>
@@ -112,21 +172,33 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
         <?php endif; ?>
 
         <div class="d-flex justify-content-between align-items-center mb-4">
-            <h2>Gestión de PIAR</h2>
-            <div class="dropdown">
-                <button class="btn btn-primary dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown">
-                    <i class="bi bi-gear"></i> Acciones
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                    <li><a class="dropdown-item" href="../../../modulos/piar/anexos/crear.php"><i class="bi bi-plus-lg"></i> Nuevo PIAR</a></li>
-                    <li><a class="dropdown-item" href="../../../modulos/piar/estudiantes/crear.php"><i class="bi bi-person-plus"></i> Nuevo Estudiante</a></li>
-                    <li><hr class="dropdown-divider"></li>
-                    <li>
-                        <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#eliminarEstudianteModal">
-                            <i class="bi bi-trash text-danger"></i> Eliminar Estudiante
-                        </a>
-                    </li>
-                </ul>
+            <div>
+                <h2>Gestión de PIAR</h2>
+                <small class="text-muted">
+                    <i class="bi bi-geo-alt me-1"></i>Sede: <?= $sede_usuario ?>
+                </small>
+            </div>
+            <div class="d-flex align-items-center">
+                <?php if ($sede_usuario === 'Todas'): ?>
+                <span class="sede-indicator me-3">
+                    <i class="bi bi-building me-1"></i>Vista: <?= $filtroSede ? $filtroSede : 'Todas las sedes' ?>
+                </span>
+                <?php endif; ?>
+                <div class="dropdown">
+                    <button class="btn btn-primary dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown">
+                        <i class="bi bi-gear"></i> Acciones
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="../../../modulos/piar/anexos/crear.php"><i class="bi bi-plus-lg"></i> Nuevo PIAR</a></li>
+                        <li><a class="dropdown-item" href="../../../modulos/piar/estudiantes/crear.php"><i class="bi bi-person-plus"></i> Nuevo Estudiante</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#eliminarEstudianteModal">
+                                <i class="bi bi-trash text-danger"></i> Eliminar Estudiante
+                            </a>
+                        </li>
+                    </ul>
+                </div>
             </div>
         </div>
 
@@ -139,20 +211,27 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <div class="dropdown-estudiantes">
-                            <?php foreach ($estudiantes as $est): ?>
-                                <div class="d-flex justify-content-between align-items-center p-2 border-bottom">
-                                    <div>
-                                        <?= htmlspecialchars($est['nombres'] . ' ' . $est['apellidos']) ?>
-                                        <small class="text-muted d-block"><?= $est['documento'] ?></small>
+                        <?php if (empty($estudiantes)): ?>
+                            <p class="text-muted">No hay estudiantes registrados.</p>
+                        <?php else: ?>
+                            <div class="dropdown-estudiantes">
+                                <?php foreach ($estudiantes as $est): ?>
+                                    <div class="d-flex justify-content-between align-items-center p-2 border-bottom">
+                                        <div>
+                                            <?= htmlspecialchars($est['nombres'] . ' ' . $est['apellidos']) ?>
+                                            <small class="text-muted d-block"><?= $est['documento'] ?></small>
+                                            <?php if ($sede_usuario === 'Todas'): ?>
+                                                <span class="badge badge-sede"><?= $est['sede'] ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <button onclick="confirmarEliminarEstudiante('<?= $est['documento'] ?>')" 
+                                                class="btn btn-sm btn-outline-danger">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
                                     </div>
-                                    <button onclick="confirmarEliminarEstudiante('<?= $est['documento'] ?>')" 
-                                            class="btn btn-sm btn-outline-danger">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
@@ -165,18 +244,35 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
         <div class="filter-section">
             <h5>Filtrar PIAR</h5>
             <form method="get" class="row g-3">
-                <div class="col-md-4">
+                <?php if ($sede_usuario === 'Todas'): ?>
+                <div class="col-md-3">
+                    <label for="sede" class="form-label">Sede</label>
+                    <select class="form-select" id="sede" name="sede">
+                        <option value="">Todas las sedes</option>
+                        <?php foreach ($sedes_disponibles as $sede): ?>
+                            <option value="<?= $sede ?>" <?= $filtroSede == $sede ? 'selected' : '' ?>>
+                                <?= $sede ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endif; ?>
+                
+                <div class="col-md-3">
                     <label for="estudiante" class="form-label">Estudiante</label>
                     <select class="form-select" id="estudiante" name="estudiante">
                         <option value="">Todos los estudiantes</option>
                         <?php foreach ($estudiantes as $est): ?>
                             <option value="<?= $est['documento'] ?>" <?= $filtroEstudiante == $est['documento'] ? 'selected' : '' ?>>
                                 <?= htmlspecialchars($est['nombres'] . ' ' . $est['apellidos']) ?> (<?= $est['documento'] ?>)
+                                <?php if ($sede_usuario === 'Todas'): ?>
+                                    - <?= $est['sede'] ?>
+                                <?php endif; ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label for="bimestre" class="form-label">Bimestre</label>
                     <select class="form-select" id="bimestre" name="bimestre">
                         <option value="">Todos los bimestres</option>
@@ -186,7 +282,7 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                         <option value="4" <?= $filtroBimestre == '4' ? 'selected' : '' ?>>Bimestre 4</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label for="anio" class="form-label">Año</label>
                     <select class="form-select" id="anio" name="anio">
                         <option value="">Todos los años</option>
@@ -197,7 +293,7 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                 </div>
                 <div class="col-md-2 d-flex align-items-end">
                     <button type="submit" class="btn btn-primary">Filtrar</button>
-                    <?php if ($filtroEstudiante || $filtroBimestre || $filtroAnio): ?>
+                    <?php if ($filtroEstudiante || $filtroBimestre || $filtroAnio || $filtroSede): ?>
                         <a href="piar.php" class="btn btn-outline-secondary ms-2">Limpiar</a>
                     <?php endif; ?>
                 </div>
@@ -208,12 +304,24 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
             <strong><i class="bi bi-info-circle"></i> Indicadores:</strong>
             <span class="badge bg-success me-2">Verde</span> Anexo existente
             <span class="badge bg-primary me-2">Azul</span> Anexo no creado
+            <?php if ($sede_usuario === 'Todas'): ?>
+                <span class="badge badge-sede me-2">Sede</span> Indicador de sede
+            <?php endif; ?>
         </div>
         
         <!-- Lista de PIARs -->
         <div class="card shadow">
-            <div class="card-header bg-primary text-white">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">Listado de PIAR</h5>
+                <span class="badge bg-light text-dark">
+                    <i class="bi bi-list-check me-1"></i> 
+                    <?php
+                    $stmt_count = $pdo->prepare($sql);
+                    $stmt_count->execute($params);
+                    $total = $stmt_count->rowCount();
+                    echo $total . ' registro' . ($total !== 1 ? 's' : '');
+                    ?>
+                </span>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
@@ -221,6 +329,9 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                         <thead>
                             <tr>
                                 <th>Estudiante</th>
+                                <?php if ($sede_usuario === 'Todas'): ?>
+                                <th>Sede</th>
+                                <?php endif; ?>
                                 <th>Documento</th>
                                 <th>Periodo</th>
                                 <th>Anexos</th>
@@ -234,7 +345,9 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                             
                             if ($stmt->rowCount() === 0): ?>
                                 <tr>
-                                    <td colspan="5" class="text-center">No se encontraron PIAR con los filtros seleccionados</td>
+                                    <td colspan="<?= $sede_usuario === 'Todas' ? '6' : '5' ?>" class="text-center">
+                                        No se encontraron PIAR con los filtros seleccionados
+                                    </td>
                                 </tr>
                             <?php endif;
                             
@@ -256,6 +369,11 @@ $anios = $pdo->query("SELECT DISTINCT año FROM piars ORDER BY año DESC")->fetc
                             ?>
                             <tr>
                                 <td><?= htmlspecialchars($piar['nombres'] . ' ' . $piar['apellidos']) ?></td>
+                                <?php if ($sede_usuario === 'Todas'): ?>
+                                <td>
+                                    <span class="badge badge-sede"><?= $piar['sede'] ?></span>
+                                </td>
+                                <?php endif; ?>
                                 <td><?= $piar['documento'] ?></td>
                                 <td>Bimestre <?= $piar['bimestre'] ?> - <?= $piar['año'] ?></td>
                                 <td>

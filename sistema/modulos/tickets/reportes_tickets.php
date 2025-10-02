@@ -2,8 +2,12 @@
 require_once '../../config/paths.php';
 require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
+require_once CORE_DIR . 'sedes.php'; // Incluir el core de sedes
 
 verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
+
+// Obtener la sede del usuario actual
+$sede_usuario = obtenerSedeUsuario($_SESSION['usuario_id'], $pdo);
 
 // Incluir TCPDF - PRIMERO verifica y luego incluye
 $tcpdf_path = BASE_DIR . 'vendor/tecnickcom/tcpdf/tcpdf.php';
@@ -18,7 +22,7 @@ if (!file_exists($tcpdf_path)) {
     }
 }
 
-// INCLUIR TCPDF aquí mismo
+
 require_once $tcpdf_path;
 
 // Procesar filtros
@@ -50,6 +54,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $params[':estado'] = $_GET['estado'];
         $filtros['estado'] = $_GET['estado'];
     }
+    
+    // Nuevo filtro por sede (solo para superusuarios)
+    if (!empty($_GET['sede']) && $sede_usuario === 'Todas') {
+        $whereConditions[] = "sede = :sede";
+        $params[':sede'] = $_GET['sede'];
+        $filtros['sede'] = $_GET['sede'];
+    }
+}
+
+// Aplicar filtro automático por sede para usuarios normales
+if ($sede_usuario !== 'Todas') {
+    $whereConditions[] = "sede = :sede_auto";
+    $params[':sede_auto'] = $sede_usuario;
 }
 
 $whereClause = '';
@@ -74,6 +91,12 @@ function obtenerEstadisticasTickets($whereClause = '', $params = []) {
     $stmt = $pdo->prepare($query);
     $stmt->execute($params);
     $estadisticas['por_tipo'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    
+    // Total de tickets por sede
+    $query = "SELECT sede, COUNT(*) as total FROM tickets $whereClause GROUP BY sede";
+    $stmt = $pdo->prepare($query);
+    $stmt->execute($params);
+    $estadisticas['por_sede'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
     // Tickets por mes (últimos 6 meses)
     $queryMes = "SELECT 
@@ -197,6 +220,15 @@ function obtenerEstadisticasTickets($whereClause = '', $params = []) {
 
 $estadisticas = obtenerEstadisticasTickets($whereClause, $params);
 
+// Obtener sedes disponibles para el filtro
+$sedes_disponibles = [];
+if ($sede_usuario === 'Todas') {
+    $sedes_query = "SELECT DISTINCT sede FROM tickets WHERE sede IS NOT NULL ORDER BY sede";
+    $sedes_disponibles = $pdo->query($sedes_query)->fetchAll(PDO::FETCH_COLUMN);
+} else {
+    $sedes_disponibles = [$sede_usuario];
+}
+
 // Procesar descarga de reportes
 if (isset($_GET['descargar'])) {
     $formato = $_GET['formato'] ?? 'pdf';
@@ -209,11 +241,14 @@ if (isset($_GET['descargar'])) {
         echo "<table border='1'>";
         echo "<tr><th colspan='4'>Reporte de Tickets - Colegio Formar Innovar</th></tr>";
         echo "<tr><th colspan='4'>Fecha: " . date('d/m/Y H:i') . "</th></tr>";
+        echo "<tr><th colspan='4'>Sede: " . ($filtros['sede'] ?? ($sede_usuario === 'Todas' ? 'Todas las sedes' : $sede_usuario)) . "</th></tr>";
         
         if (!empty($filtros)) {
             echo "<tr><th colspan='4'>Filtros aplicados:</th></tr>";
             foreach ($filtros as $key => $value) {
-                echo "<tr><td colspan='2'>" . ucfirst($key) . "</td><td colspan='2'>" . $value . "</td></tr>";
+                if ($key !== 'sede') { // La sede ya se muestra arriba
+                    echo "<tr><td colspan='2'>" . ucfirst($key) . "</td><td colspan='2'>" . $value . "</td></tr>";
+                }
             }
         }
         
@@ -221,6 +256,14 @@ if (isset($_GET['descargar'])) {
         echo "<tr><th colspan='4'><strong>RESUMEN ESTADÍSTICO</strong></th></tr>";
         $totalTickets = array_sum(array_column($estadisticas['por_estado'], 'total'));
         echo "<tr><td colspan='2'>Total de Tickets</td><td colspan='2'>" . $totalTickets . "</td></tr>";
+        
+        // Distribución por sede (solo si hay múltiples sedes)
+        if ($sede_usuario === 'Todas' && !empty($estadisticas['por_sede'])) {
+            echo "<tr><th colspan='4'><strong>DISTRIBUCIÓN POR SEDE</strong></th></tr>";
+            foreach ($estadisticas['por_sede'] as $sede) {
+                echo "<tr><td colspan='2'>" . $sede['sede'] . "</td><td colspan='2'>" . $sede['total'] . "</td></tr>";
+            }
+        }
         
         $resueltos = 0;
         foreach ($estadisticas['por_estado'] as $estado) {
@@ -269,6 +312,7 @@ if (isset($_GET['descargar'])) {
         $pdf->Cell(0, 10, 'Reporte de Tickets - Colegio Formar Innovar', 0, 1, 'C');
         $pdf->SetFont('helvetica', '', 12);
         $pdf->Cell(0, 10, 'Fecha: ' . date('d/m/Y H:i'), 0, 1, 'C');
+        $pdf->Cell(0, 10, 'Sede: ' . ($filtros['sede'] ?? ($sede_usuario === 'Todas' ? 'Todas las sedes' : $sede_usuario)), 0, 1, 'C');
         
         // Filtros aplicados
         if (!empty($filtros)) {
@@ -276,7 +320,9 @@ if (isset($_GET['descargar'])) {
             $pdf->Cell(0, 10, 'Filtros aplicados:', 0, 1);
             $pdf->SetFont('helvetica', '', 10);
             foreach ($filtros as $key => $value) {
-                $pdf->Cell(0, 8, ucfirst($key) . ': ' . $value, 0, 1);
+                if ($key !== 'sede') { // La sede ya se muestra arriba
+                    $pdf->Cell(0, 8, ucfirst($key) . ': ' . $value, 0, 1);
+                }
             }
             $pdf->Ln(5);
         }
@@ -288,6 +334,18 @@ if (isset($_GET['descargar'])) {
         
         $totalTickets = array_sum(array_column($estadisticas['por_estado'], 'total'));
         $pdf->Cell(0, 8, 'Total de Tickets: ' . $totalTickets, 0, 1);
+        
+        // Distribución por sede (solo para superusuarios)
+        if ($sede_usuario === 'Todas' && !empty($estadisticas['por_sede'])) {
+            $pdf->Ln(5);
+            $pdf->SetFont('helvetica', 'B', 12);
+            $pdf->Cell(0, 10, 'DISTRIBUCIÓN POR SEDE', 0, 1);
+            $pdf->SetFont('helvetica', '', 10);
+            
+            foreach ($estadisticas['por_sede'] as $sede) {
+                $pdf->Cell(0, 8, $sede['sede'] . ': ' . $sede['total'], 0, 1);
+            }
+        }
         
         $resueltos = 0;
         foreach ($estadisticas['por_estado'] as $estado) {
@@ -450,6 +508,13 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             color: #383d41;
         }
         
+        .badge-sede {
+            background-color: #e8f4fd;
+            color: #0d6efd;
+            font-size: 0.8rem;
+            margin-left: 5px;
+        }
+        
         .filtros {
             background: white;
             border-radius: 10px;
@@ -468,6 +533,15 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             background: linear-gradient(to right, var(--accent-color), var(--success-color));
             color: white;
         }
+        
+        .sede-indicator {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
     </style>
 </head>
 <body>
@@ -477,6 +551,9 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             <div>
                 <h2 class="mb-0"><i class="fas fa-chart-line me-2 text-primary"></i> Reportes de Tickets</h2>
                 <p class="mb-0 mt-2">Estadísticas y análisis del sistema de tickets</p>
+                <small class="text-muted">
+                    <i class="fas fa-map-marker-alt me-1"></i>Sede: <?= $sede_usuario ?>
+                </small>
             </div>
             <div>
                 <a href="<?= BASE_URL ?>sistema/modulos/tickets/gestion_tickets.php" class="btn btn-primary me-2">
@@ -498,11 +575,25 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
         <div class="filtros">
             <h5 class="mb-3"><i class="fas fa-filter me-2"></i>Filtros</h5>
             <form method="GET" class="row g-3">
-                <div class="col-md-3">
+                <?php if ($sede_usuario === 'Todas'): ?>
+                <div class="col-md-2">
+                    <label class="form-label">Sede</label>
+                    <select class="form-select" name="sede">
+                        <option value="">Todas las sedes</option>
+                        <?php foreach ($sedes_disponibles as $sede): ?>
+                            <option value="<?= $sede ?>" <?= isset($filtros['sede']) && $filtros['sede'] === $sede ? 'selected' : '' ?>>
+                                <?= $sede ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endif; ?>
+                
+                <div class="col-md-2">
                     <label class="form-label">Fecha inicial</label>
                     <input type="date" class="form-control" name="fecha_inicio" value="<?= $filtros['fecha_inicio'] ?? '' ?>">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label">Fecha final</label>
                     <input type="date" class="form-control" name="fecha_fin" value="<?= $filtros['fecha_fin'] ?? '' ?>">
                 </div>
@@ -644,8 +735,24 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                 </div>
             </div>
             
+            <!-- Distribución por Sede (solo para superusuarios) -->
+            <?php if ($sede_usuario === 'Todas' && !empty($estadisticas['por_sede'])): ?>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-map-marker-alt me-2"></i> Distribución por Sede
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="sedeChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
+            
             <!-- Evolución Mensual -->
-            <div class="col-md-12">
+            <div class="col-md-<?= ($sede_usuario === 'Todas' && !empty($estadisticas['por_sede'])) ? '6' : '12' ?>">
                 <div class="card">
                     <div class="card-header">
                         <i class="fas fa-chart-line me-2"></i> Evolución Mensual (Últimos 6 meses)
@@ -701,30 +808,31 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             </div>
             
             <!-- Tiempo de Respuesta -->
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header">
-                    <i class="fas fa-clock me-2"></i> Tiempo Promedio de Respuesta
-                </div>
-                <div class="card-body text-center py-4">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <h1 class="display-1 text-primary">
-                                <?= round($estadisticas['tiempo_resolucion']['tiempo_promedio_horas'] ?? 0, 1) ?>
-                            </h1>
-                            <p class="lead">horas en promedio</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h1 class="display-1 text-info">
-                                <?= round($estadisticas['tiempo_resolucion']['tiempo_promedio_dias'] ?? 0, 1) ?>
-                            </h1>
-                            <p class="lead">días en promedio</p>
-                        </div>
+            <div class="col-md-12">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-clock me-2"></i> Tiempo Promedio de Respuesta
                     </div>
-                    <p class="text-muted mt-3">
-                        <i class="fas fa-info-circle me-1"></i>
-                        Tiempo desde la creación hasta la primera respuesta del ticket
-                    </p>
+                    <div class="card-body text-center py-4">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <h1 class="display-1 text-primary">
+                                    <?= round($estadisticas['tiempo_resolucion']['tiempo_promedio_horas'] ?? 0, 1) ?>
+                                </h1>
+                                <p class="lead">horas en promedio</p>
+                            </div>
+                            <div class="col-md-6">
+                                <h1 class="display-1 text-info">
+                                    <?= round($estadisticas['tiempo_resolucion']['tiempo_promedio_dias'] ?? 0, 1) ?>
+                                </h1>
+                                <p class="lead">días en promedio</p>
+                            </div>
+                        </div>
+                        <p class="text-muted mt-3">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Tiempo desde la creación hasta la primera respuesta del ticket
+                        </p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -842,6 +950,38 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                     }
                 }
             });
+            
+            // Gráfico de distribución por sede (solo para superusuarios)
+            <?php if ($sede_usuario === 'Todas' && !empty($estadisticas['por_sede'])): ?>
+            const sedeCtx = document.getElementById('sedeChart').getContext('2d');
+            const sedeChart = new Chart(sedeCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: [
+                        <?php foreach ($estadisticas['por_sede'] as $sede): ?>
+                            '<?= $sede['sede'] ?>',
+                        <?php endforeach; ?>
+                    ],
+                    datasets: [{
+                        data: [
+                            <?php foreach ($estadisticas['por_sede'] as $sede): ?>
+                                <?= $sede['total'] ?>,
+                            <?php endforeach; ?>
+                        ],
+                        backgroundColor: ['#4361ee', '#28a745', '#ffc107', '#dc3545', '#6f42c1']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            });
+            <?php endif; ?>
             
             // Gráfico de evolución mensual
             const evolucionCtx = document.getElementById('evolucionChart').getContext('2d');

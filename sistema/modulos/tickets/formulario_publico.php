@@ -2,14 +2,21 @@
 session_start();
 require_once '../../config/paths.php';
 require_once CORE_DIR . 'db.php';
+require_once CORE_DIR . 'sedes.php'; // Asegúrate de incluir el core de sedes
 
-// Obtener lista de usuarios
+// Obtener lista de usuarios con sede
 $usuarios_destino = $pdo->query("
-    SELECT id, nombre_completo, rol 
+    SELECT id, nombre_completo, rol, sede 
     FROM usuarios 
-    WHERE rol IN ('docente', 'director_grado', 'coordinador', 'orientador', 'rectoria', 'gerencia')
-    ORDER BY nombre_completo
+    WHERE rol IN ('docente', 'director_grado', 'coordinador', 'orientador', 'rectoria')
+    ORDER BY sede, nombre_completo
 ")->fetchAll();
+
+// Agrupar usuarios por sede para el filtro JavaScript
+$usuarios_por_sede = [];
+foreach ($usuarios_destino as $usuario) {
+    $usuarios_por_sede[$usuario['sede']][] = $usuario;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -18,12 +25,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Generar código único
         $codigo_ticket = 'TKT-' . strtoupper(uniqid());
         
+        // Determinar el estado inicial del ticket
+        $estado_inicial = ($_POST['tipo'] === 'felicitacion') ? 'cerrado' : 'abierto';
+        
         $stmt = $pdo->prepare("
             INSERT INTO tickets 
             (codigo_ticket, nombre_padre, email_padre, telefono_padre, 
              nombre_estudiante, grado_estudiante, usuario_destino_id, 
-             tipo, mensaje) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             tipo, mensaje, sede, estado)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         
         $stmt->execute([
@@ -35,29 +45,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_POST['grado_estudiante'],
             $_POST['usuario_destino'],
             $_POST['tipo'],
-            $_POST['mensaje']
+            $_POST['mensaje'],
+            $_POST['sede'],
+            $estado_inicial
         ]);
         
         $ticket_id = $pdo->lastInsertId();
+        
+        // Registrar en el historial si es felicitación - CORREGIDO
+        if ($_POST['tipo'] === 'felicitacion') {
+            // Usar NULL en lugar de 0 para usuario_id, o usar un usuario del sistema si existe
+            $stmt_historial = $pdo->prepare("
+                INSERT INTO ticket_historial (ticket_id, usuario_id, tipo_accion, descripcion)
+                VALUES (?, NULL, 'creacion', 'Ticket de felicitación creado y cerrado automáticamente')
+            ");
+            $stmt_historial->execute([$ticket_id]);
+        } else {
+            // Para tickets normales, registrar la creación también
+            $stmt_historial = $pdo->prepare("
+                INSERT INTO ticket_historial (ticket_id, usuario_id, tipo_accion, descripcion)
+                VALUES (?, NULL, 'creacion', 'Ticket creado por el remitente')
+            ");
+            $stmt_historial->execute([$ticket_id]);
+        }
+        
         $pdo->commit();
         
-        // Ejecutar PHP para notificaciones (SOLO UNA VEZ)
+        // Ejecutar PHP para notificaciones
         $php_script = "C:\\xampp\\htdocs\\GestorFormarInnovar\\sistema\\modulos\\tickets\\notificar_ticket.php";
 
-        // Diferente ejecución según el sistema operativo
         if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-            // Windows
             $command = "php " . escapeshellarg($php_script) . " " . escapeshellarg($ticket_id) . " > NUL 2>&1";
             pclose(popen("start /B " . $command, "r"));
         } else {
-            // Linux/Unix
             $command = "php " . escapeshellarg($php_script) . " " . escapeshellarg($ticket_id) . " > /dev/null 2>&1 &";
             shell_exec($command);
         }
         
         $_SESSION['ticket_creado'] = $codigo_ticket;
+        $_SESSION['ticket_tipo'] = $_POST['tipo']; // Guardar el tipo para mostrar el mensaje correcto
         
-        // Redireccionar
         header('Location: formulario_publico.php?success=1');
         exit;
         
@@ -235,21 +262,35 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                     </div>
                     
                     <div class="card-body p-4 p-md-5">
-                        <?php if ($success && $ticket_creado): ?>
-                            <div class="alert alert-success text-center">
-                                <i class="fas fa-check-circle fa-2x mb-3"></i>
-                                <h4>¡Ticket creado exitosamente!</h4>
-                                <p class="mb-1">Tu código de ticket es:</p>
-                                <h5 class="text-primary"><?= $ticket_creado ?></h5>
-                                <p class="mb-0 mt-2">Hemos enviado un correo de confirmación revisa tu buzón o spam.</p>
-                            </div>
-                            
-                            <div class="text-center mt-4">
-                                <a href="formulario_publico.php" class="btn btn-primary">
-                                    <i class="fas fa-plus me-2"></i>Crear otro ticket
-                                </a>
-                            </div>
-                        <?php else: ?>
+<?php if ($success && $ticket_creado): ?>
+    <?php
+    $ticket_tipo = $_SESSION['ticket_tipo'] ?? '';
+    $es_felicitacion = ($ticket_tipo === 'felicitacion');
+    unset($_SESSION['ticket_tipo']);
+    ?>
+    
+    <div class="alert alert-success text-center">
+        <i class="fas fa-check-circle fa-2x mb-3"></i>
+        <h4>
+            <?= $es_felicitacion ? '¡Felicitación enviada!' : '¡Ticket creado exitosamente!'; ?>
+        </h4>
+        <p class="mb-1">Tu código de ticket es:</p>
+        <h5 class="text-primary"><?= $ticket_creado ?></h5>
+        <p class="mb-0 mt-2">
+            <?= $es_felicitacion 
+                ? '¡Gracias por tu felicitación! Ha sido registrada exitosamente.' 
+                : 'Hemos enviado un correo de confirmación revisa tu buzón o spam.'; 
+            ?>
+        </p>
+    </div>
+    
+    <div class="text-center mt-4">
+        <a href="formulario_publico.php" class="btn btn-primary">
+            <i class="fas fa-plus me-2"></i>
+            <?= $es_felicitacion ? 'Enviar otro ticket' : 'Crear otro ticket' ?>
+        </a>
+    </div>
+<?php else: ?>
                         
                         <?php if (isset($error)): ?>
                             <div class="alert alert-danger">
@@ -262,16 +303,19 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                             <div class="row">
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
-                                        <label class="form-label">Nombre del Acudiente *</label>
-                                        <input type="text" class="form-control" name="nombre_padre" required 
-                                               placeholder="Ingrese su nombre completo">
+                                        <label class="form-label">Sede *</label>
+                                        <select class="form-select" name="sede" id="sedeSelect" required>
+                                            <option value="">Seleccionar sede...</option>
+                                            <option value="Fusagasugá">Fusagasugá</option>
+                                            <option value="Girardot">Girardot</option>
+                                        </select>
                                     </div>
                                 </div>
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
-                                        <label class="form-label">Email *</label>
-                                        <input type="email" class="form-control" name="email_padre" required 
-                                               placeholder="ejemplo@email.com">
+                                        <label class="form-label">Nombre del Acudiente *</label>
+                                        <input type="text" class="form-control" name="nombre_padre" required 
+                                               placeholder="Ingrese su nombre completo">
                                     </div>
                                 </div>
                             </div>
@@ -279,11 +323,21 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                             <div class="row">
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
+                                        <label class="form-label">Email *</label>
+                                        <input type="email" class="form-control" name="email_padre" required 
+                                               placeholder="ejemplo@email.com">
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <div class="mb-3">
                                         <label class="form-label">Teléfono/WhatsApp *</label>
                                         <input type="tel" class="form-control" name="telefono_padre" required 
                                                placeholder="+57 300 123 4567">
                                     </div>
                                 </div>
+                            </div>
+                            
+                            <div class="row">
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
                                         <label class="form-label">Tipo de Comunicación *</label>
@@ -297,9 +351,6 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                                         </select>
                                     </div>
                                 </div>
-                            </div>
-                            
-                            <div class="row">
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
                                         <label class="form-label">Nombre del Estudiante *</label>
@@ -307,6 +358,9 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                                                placeholder="Nombre completo del estudiante">
                                     </div>
                                 </div>
+                            </div>
+                            
+                            <div class="row">
                                 <div class="col-12 col-md-6">
                                     <div class="mb-3">
                                         <label class="form-label">Grado *</label>
@@ -328,19 +382,15 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
                                         </select>
                                     </div>
                                 </div>
-                            </div>
-                            
-                            <div class="mb-3">
-                                <label class="form-label">Destinatario *</label>
-                                <select class="form-select" name="usuario_destino" required>
-                                    <option value="">Seleccionar destinatario...</option>
-                                    <?php foreach ($usuarios_destino as $usuario): ?>
-                                        <option value="<?= $usuario['id'] ?>">
-                                            <?= htmlspecialchars($usuario['nombre_completo']) ?> 
-                                            (<?= ucfirst($usuario['rol']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <div class="col-12 col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Destinatario *</label>
+                                        <select class="form-select" name="usuario_destino" id="usuarioDestinoSelect" required disabled>
+                                            <option value="">Primero seleccione una sede...</option>
+                                        </select>
+                                        <small class="form-text text-muted">Seleccione una sede para ver los destinatarios disponibles</small>
+                                    </div>
+                                </div>
                             </div>
                             
                             <div class="mb-4">
@@ -367,8 +417,52 @@ unset($_SESSION['ticket_creado']); // Limpiar después de usar
     </div>
 
     <script>
+        // Datos de usuarios por sede (pasados desde PHP)
+        const usuariosPorSede = <?php echo json_encode($usuarios_por_sede); ?>;
+        
+        // Elementos del DOM
+        const sedeSelect = document.getElementById('sedeSelect');
+        const usuarioDestinoSelect = document.getElementById('usuarioDestinoSelect');
+        
+        // Función para actualizar los destinatarios según la sede seleccionada
+        function actualizarDestinatarios() {
+            const sedeSeleccionada = sedeSelect.value;
+            
+            // Limpiar select de destinatarios
+            usuarioDestinoSelect.innerHTML = '<option value="">Seleccionar destinatario...</option>';
+            
+            if (sedeSeleccionada && usuariosPorSede[sedeSeleccionada]) {
+                // Habilitar el select
+                usuarioDestinoSelect.disabled = false;
+                
+                // Agregar opciones para la sede seleccionada
+                usuariosPorSede[sedeSeleccionada].forEach(usuario => {
+                    const option = document.createElement('option');
+                    option.value = usuario.id;
+                    option.textContent = `${usuario.nombre_completo} (${usuario.rol.charAt(0).toUpperCase() + usuario.rol.slice(1)})`;
+                    usuarioDestinoSelect.appendChild(option);
+                });
+            } else {
+                // Deshabilitar si no hay sede seleccionada
+                usuarioDestinoSelect.disabled = true;
+                usuarioDestinoSelect.innerHTML = '<option value="">Primero seleccione una sede...</option>';
+            }
+        }
+        
+        // Event listener para cambios en la sede
+        sedeSelect.addEventListener('change', actualizarDestinatarios);
+        
+        // Inicializar el estado del select de destinatarios
+        actualizarDestinatarios();
+
         function handleSubmit(event) {
             event.preventDefault();
+            
+            // Validar que se haya seleccionado un destinatario
+            if (usuarioDestinoSelect.disabled || !usuarioDestinoSelect.value) {
+                alert('Por favor, seleccione una sede y un destinatario válido.');
+                return;
+            }
             
             const form = event.target;
             const submitBtn = document.getElementById('submitBtn');

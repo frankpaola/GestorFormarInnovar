@@ -3,6 +3,7 @@
 require_once '../../config/paths.php';
 require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
+require_once CORE_DIR . 'sedes.php'; // Añadir el core de sedes
 
 verificarRol(['docente', 'director_grado', 'coordinador', 'orientador', 'rectoria', 'gerencia', 'superusuario']);
 
@@ -13,12 +14,43 @@ if (!isset($_SESSION['csrf_token'])) {
 
 $ticket_id = intval($_GET['id']);
 
-// Obtener información del ticket
+// PRIMERO: Verificar y crear las columnas necesarias si no existen
+try {
+    // Verificar si existe la columna usuario_asignado_id
+    $stmt_check = $pdo->query("SHOW COLUMNS FROM tickets LIKE 'usuario_asignado_id'");
+    $columna_existe = $stmt_check->fetch();
+    
+    if (!$columna_existe) {
+        // Agregar las columnas necesarias
+        $pdo->exec("
+            ALTER TABLE tickets 
+            ADD COLUMN usuario_asignado_id INT NULL AFTER usuario_destino_id,
+            ADD COLUMN dias_restantes INT NULL AFTER fecha_actualizacion,
+            ADD COLUMN fecha_vencimiento DATE NULL AFTER dias_restantes
+        ");
+        
+        // Agregar la foreign key si es necesario
+        $pdo->exec("
+            ALTER TABLE tickets 
+            ADD FOREIGN KEY (usuario_asignado_id) REFERENCES usuarios(id)
+        ");
+    }
+} catch (PDOException $e) {
+    // Ignorar errores si las columnas ya existen
+}
+
+// AHORA: Obtener información del ticket con datos del destinatario
 $stmt = $pdo->prepare("
-    SELECT t.*, u.nombre_completo as destinatario, u.email as email_destinatario,
-           u.telefono as telefono_destinatario
+    SELECT t.*, 
+           u.nombre_completo as destinatario, 
+           u.email as email_destinatario,
+           u.telefono as telefono_destinatario,
+           u.rol as rol_destinatario,
+           u_asignado.nombre_completo as asignado_a,
+           u_asignado.rol as rol_asignado
     FROM tickets t
     JOIN usuarios u ON t.usuario_destino_id = u.id
+    LEFT JOIN usuarios u_asignado ON t.usuario_asignado_id = u_asignado.id
     WHERE t.id = ?
 ");
 $stmt->execute([$ticket_id]);
@@ -31,56 +63,58 @@ if (!$ticket) {
 }
 
 // Verificar que el usuario tenga permiso para ver este ticket
-if ($_SESSION['usuario_rol'] !== 'superusuario' && $ticket['usuario_destino_id'] != $_SESSION['usuario_id']) {
+$rol_actual = $_SESSION['usuario_rol'];
+$es_superusuario = ($rol_actual === 'superusuario');
+$es_destinatario = ($ticket['usuario_destino_id'] == $_SESSION['usuario_id']);
+$es_asignado = ($ticket['usuario_asignado_id'] == $_SESSION['usuario_id']);
+
+// Roles que pueden ver todos los tickets
+$roles_con_acceso_total = ['superusuario', 'orientador', 'rectoria', 'gerencia', 'coordinador'];
+
+if (!in_array($rol_actual, $roles_con_acceso_total) && !$es_destinatario && !$es_asignado) {
     $_SESSION['error'] = "No tienes permiso para ver este ticket";
     header('Location: gestion_tickets.php');
     exit;
 }
 
-// Crear la tabla de historial si no existe
-try {
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS ticket_historial (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            ticket_id INT NOT NULL,
-            usuario_id INT NOT NULL,
-            tipo_accion ENUM('creacion', 'primera_vista', 'respuesta', 'cambio_estado', 'cambio_accion', 'accion_detallada', 'calificacion') NOT NULL,
-            accion ENUM('email', 'telefono', 'presencial', 'otro') DEFAULT NULL,
-            descripcion TEXT,
-            fecha_accion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE,
-            FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
-        )
-    ");
-    
-    // Agregar columna de calificación a tickets si no existe
-    $pdo->exec("
-        ALTER TABLE tickets 
-        ADD COLUMN IF NOT EXISTS calificacion ENUM('excelente', 'bueno', 'malo') DEFAULT NULL,
-        ADD COLUMN IF NOT EXISTS comentario_calificacion TEXT NULL
-    ");
-    
-    // Registrar la creación del ticket en el historial si no existe
-    $stmt = $pdo->prepare("
-        SELECT COUNT(*) FROM ticket_historial 
-        WHERE ticket_id = ? AND tipo_accion = 'creacion'
-    ");
-    $stmt->execute([$ticket_id]);
-    $existe_creacion = $stmt->fetchColumn();
-    
-    if (!$existe_creacion) {
+// Calcular días restantes y fecha de vencimiento
+$dias_plazo = calcularPlazoTicket($ticket['tipo']);
+$dias_transcurridos = calcularDiasTranscurridos($ticket['fecha_creacion']);
+$dias_restantes = max(0, $dias_plazo - $dias_transcurridos);
+
+// Actualizar días restantes en la base de datos si el ticket no está cerrado
+if ($ticket['estado'] !== 'cerrado') {
+    try {
         $stmt = $pdo->prepare("
-            INSERT INTO ticket_historial (ticket_id, usuario_id, tipo_accion, descripcion)
-            VALUES (?, 0, 'creacion', 'Ticket creado por el remitente')
+            UPDATE tickets 
+            SET dias_restantes = ?, 
+                fecha_vencimiento = DATE_ADD(?, INTERVAL ? DAY)
+            WHERE id = ?
         ");
-        $stmt->execute([$ticket_id]);
+        $fecha_creacion = date('Y-m-d', strtotime($ticket['fecha_creacion']));
+        $stmt->execute([$dias_restantes, $fecha_creacion, $dias_plazo, $ticket_id]);
+        
+        // Actualizar el ticket con los nuevos valores
+        $ticket['dias_restantes'] = $dias_restantes;
+        $ticket['fecha_vencimiento'] = date('Y-m-d', strtotime($fecha_creacion . " + $dias_plazo days"));
+        
+        // Enviar alerta si quedan 2 días o menos
+        if ($dias_restantes <= 2 && $dias_restantes > 0) {
+            enviarAlertaVencimiento($ticket_id, $dias_restantes, $pdo);
+        }
+    } catch (PDOException $e) {
+        // Ignorar errores de actualización
     }
-} catch (PDOException $e) {
-    // No hacer nada si falla, es solo para desarrollo
 }
 
 // Registrar la primera vez que el usuario ve el ticket
 registrarPrimeraVista($pdo, $ticket_id, $_SESSION['usuario_id']);
+
+// Obtener usuarios disponibles para reasignación (solo para roles específicos)
+$usuarios_reasignacion = [];
+if (in_array($rol_actual, ['rectoria', 'superusuario', 'orientador'])) {
+    $usuarios_reasignacion = obtenerUsuariosReasignacion($pdo, $_SESSION['usuario_id'], $ticket['sede']);
+}
 
 // Obtener respuestas del ticket
 $stmt_respuestas = $pdo->prepare("
@@ -95,6 +129,69 @@ $respuestas = $stmt_respuestas->fetchAll();
 
 // Obtener historial de acciones del ticket
 $historial = obtenerHistorialTicket($pdo, $ticket_id);
+
+// Procesar reasignación de ticket
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reasignar_ticket'])) {
+    if (!in_array($rol_actual, ['rectoria', 'superusuario', 'orientador'])) {
+        $_SESSION['error'] = "No tienes permisos para reasignar tickets";
+        header("Location: ver_ticket.php?id=$ticket_id");
+        exit;
+    }
+    
+    // Verificar CSRF
+    if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+        $_SESSION['error'] = "Token de seguridad inválido";
+        header("Location: ver_ticket.php?id=$ticket_id");
+        exit;
+    }
+    
+    $nuevo_usuario_id = intval($_POST['usuario_asignado']);
+    
+    try {
+        $pdo->beginTransaction();
+        
+        // Obtener información del nuevo usuario asignado
+        $stmt_usuario = $pdo->prepare("SELECT nombre_completo, rol, sede FROM usuarios WHERE id = ?");
+        $stmt_usuario->execute([$nuevo_usuario_id]);
+        $nuevo_usuario = $stmt_usuario->fetch();
+        
+        if ($nuevo_usuario) {
+            // VERIFICAR QUE EL NUEVO USUARIO TENGA LA MISMA SEDE DEL TICKET
+            if ($nuevo_usuario['sede'] !== $ticket['sede']) {
+                $_SESSION['error'] = 'No se puede reasignar a un usuario de diferente sede';
+                header("Location: ver_ticket.php?id=$ticket_id");
+                exit;
+            }
+            
+            // Obtener información del destinatario anterior para el historial
+            $stmt_anterior = $pdo->prepare("SELECT nombre_completo, rol FROM usuarios WHERE id = ?");
+            $stmt_anterior->execute([$ticket['usuario_destino_id']]);
+            $destinatario_anterior = $stmt_anterior->fetch();
+            
+            // ACTUALIZAR EL DESTINATario ORIGINAL (usuario_destino_id) - ESTO ES LO IMPORTANTE
+            $stmt = $pdo->prepare("UPDATE tickets SET usuario_destino_id = ?, usuario_asignado_id = ? WHERE id = ?");
+            $stmt->execute([$nuevo_usuario_id, $nuevo_usuario_id, $ticket_id]);
+            
+            // Registrar en el historial
+            $descripcion = "Ticket reasignado de: " . $destinatario_anterior['nombre_completo'] . " (" . $destinatario_anterior['rol'] . ") a: " . $nuevo_usuario['nombre_completo'] . " (" . $nuevo_usuario['rol'] . ")";
+            registrarAccionHistorial($pdo, $ticket_id, $_SESSION['usuario_id'], 'accion_detallada', 'otro', $descripcion);
+            
+            $pdo->commit();
+            $_SESSION['mensaje'] = 'Ticket reasignado correctamente. El ticket ahora aparecerá en el perfil del nuevo destinatario.';
+        } else {
+            $_SESSION['error'] = 'Usuario seleccionado no válido';
+        }
+        
+        header("Location: ver_ticket.php?id=$ticket_id");
+        exit;
+        
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        $_SESSION['error'] = 'Error al reasignar el ticket: ' . $e->getMessage();
+        header("Location: ver_ticket.php?id=$ticket_id");
+        exit;
+    }
+}
 
 // Procesar eliminación de ticket (DEBE IR PRIMERO)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar_ticket'])) {
@@ -138,6 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar_ticket'])) {
         exit;
     }
 }
+
 // Procesar formulario de acción detallada
 else if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_detallada'])) {
     try {
@@ -164,6 +262,7 @@ else if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_detallada
         $error = 'Error al registrar la acción: ' . $e->getMessage();
     }
 }
+
 else if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $pdo->beginTransaction();
@@ -234,7 +333,74 @@ else if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Funciones auxiliares
+// FUNCIONES NUEVAS AÑADIDAS
+
+function calcularPlazoTicket($tipo) {
+    switch ($tipo) {
+        case 'peticion': return 8;
+        case 'queja': return 6;
+        case 'reclamo': return 3;
+        case 'sugerencia': return 10;
+        case 'felicitacion': return 30; // Plazo más largo para felicitaciones
+        default: return 10;
+    }
+}
+
+function calcularDiasTranscurridos($fecha_creacion) {
+    $fecha_creacion = new DateTime($fecha_creacion);
+    $fecha_actual = new DateTime();
+    $diferencia = $fecha_actual->diff($fecha_creacion);
+    return $diferencia->days;
+}
+
+function obtenerUsuariosReasignacion($pdo, $usuario_id, $sede_ticket) {
+    $sede_usuario = obtenerSedeUsuario($usuario_id, $pdo);
+    
+    // Consulta corregida - sin filtro de estado
+    $query = "
+        SELECT id, nombre_completo, rol, sede 
+        FROM usuarios 
+        WHERE rol IN ('docente', 'director_grado', 'coordinador', 'orientador')
+    ";
+    
+    // Aplicar filtro de sede
+    if ($sede_usuario !== 'Todas') {
+        $query .= " AND sede = ?";
+        $stmt = $pdo->prepare($query);
+        $stmt->execute([$sede_usuario]);
+    } else {
+        // Superusuario puede ver todos pero filtrar por sede del ticket
+        $query .= " AND sede = ?";
+        $stmt = $pdo->prepare($query);
+        $stmt->execute([$sede_ticket]);
+    }
+    
+    return $stmt->fetchAll();
+}
+
+function enviarAlertaVencimiento($ticket_id, $dias_restantes, $pdo) {
+    // Verificar si ya se envió alerta hoy para este ticket
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*) FROM ticket_historial 
+        WHERE ticket_id = ? 
+        AND tipo_accion = 'accion_detallada' 
+        AND descripcion LIKE '%alerta de vencimiento%'
+        AND DATE(fecha_accion) = CURDATE()
+    ");
+    $stmt->execute([$ticket_id]);
+    $alerta_enviada_hoy = $stmt->fetchColumn();
+    
+    if (!$alerta_enviada_hoy) {
+        // Registrar alerta en el historial
+        $mensaje_alerta = "Alerta de vencimiento: Quedan $dias_restantes día(s) para responder";
+        registrarAccionHistorial($pdo, $ticket_id, 0, 'accion_detallada', 'otro', $mensaje_alerta);
+        
+        // Aquí iría el código para enviar el correo electrónico
+        // Por ahora solo registramos en el historial
+    }
+}
+
+// FUNCIONES EXISTENTES (se mantienen igual)
 function registrarPrimeraVista($pdo, $ticket_id, $usuario_id) {
     // Verificar si ya se registró la primera vista
     $stmt = $pdo->prepare("
@@ -770,21 +936,49 @@ function obtenerIconoCalificacion($calificacion) {
                 transform: rotate(360deg);
             }
         }
+        .contador-dias {
+            font-size: 1.1rem;
+            font-weight: 600;
+            padding: 8px 16px;
+            border-radius: 20px;
+            margin-left: 10px;
+        }
+        
+        .contador-normal {
+            background: linear-gradient(135deg, #28a745, #20c997);
+            color: white;
+        }
+        
+        .contador-alerta {
+            background: linear-gradient(135deg, #ffc107, #fd7e14);
+            color: white;
+            animation: pulse 2s infinite;
+        }
+        
+        .contador-peligro {
+            background: linear-gradient(135deg, #dc3545, #e83e8c);
+            color: white;
+            animation: pulse 1s infinite;
+        }
+        
+        .badge-sede {
+            background: linear-gradient(135deg, #6f42c1, #d63384);
+            color: white;
+        }
     </style>
 </head>
 <body>
     <?php include TEMPLATES_DIR . 'navbars/navbar_admin.php'; ?>
 
-        <div class="container mt-4">
-        <!-- Botón de volver agregado aquí -->
+    <div class="container mt-4">
+        <!-- Botón de volver -->
         <div class="mb-3">
             <a href="gestion_tickets.php" class="btn btn-secondary">
                 <i class="fas fa-arrow-left me-2"></i>Volver a Gestión de Tickets
             </a>
         </div>
-    
-    <div class="container mt-4">
-        <!-- Header Mejorado del Ticket -->
+
+        <!-- Header Mejorado del Ticket con Contador de Días -->
         <div class="ticket-header text-center position-relative">
             <div class="position-relative z-index-1">
                 <h1 class="display-4 fw-bold mb-3">Ticket #<?= $ticket['codigo_ticket'] ?></h1>
@@ -805,6 +999,32 @@ function obtenerIconoCalificacion($calificacion) {
                         <i class="fas fa-user-graduate me-1"></i>
                         <?= htmlspecialchars($ticket['grado_estudiante']) ?>
                     </span>
+                    <span class="badge badge-sede fs-6 px-3 py-2">
+                        <i class="fas fa-map-marker-alt me-1"></i>
+                        <?= htmlspecialchars($ticket['sede']) ?>
+                    </span>
+                    
+                    <!-- Contador de Días -->
+                    <?php if ($ticket['estado'] !== 'cerrado'): ?>
+                        <?php
+                        $clase_contador = 'contador-normal';
+                        if ($dias_restantes <= 2 && $dias_restantes > 0) {
+                            $clase_contador = 'contador-alerta';
+                        } elseif ($dias_restantes == 0) {
+                            $clase_contador = 'contador-peligro';
+                        }
+                        ?>
+                        <span class="contador-dias <?= $clase_contador ?>">
+                            <i class="fas fa-clock me-1"></i>
+                            <?= $dias_restantes ?> día(s) restante(s)
+                        </span>
+                    <?php else: ?>
+                        <span class="contador-dias contador-normal">
+                            <i class="fas fa-check-circle me-1"></i>
+                            Cerrado
+                        </span>
+                    <?php endif; ?>
+
                     <?php if ($ticket['calificacion']): ?>
                     <span class="badge bg-<?= obtenerClaseCalificacion($ticket['calificacion']) ?> fs-6 px-3 py-2">
                         <i class="<?= obtenerIconoCalificacion($ticket['calificacion']) ?> me-1"></i>
@@ -843,11 +1063,11 @@ function obtenerIconoCalificacion($calificacion) {
 
         <div class="row">
             <div class="col-lg-8">
-                <!-- Información del Ticket Mejorada -->
+                <!-- Información del Ticket Mejorada con Destinatario -->
                 <div class="card mb-4 animated-card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h5 class="mb-0"><i class="fas fa-ticket-alt me-2"></i>Detalles del Ticket</h5>
-                        <span class="badge bg-primary pulse">
+                        <span class="badge bg-primary">
                             <i class="fas fa-clock me-1"></i>
                             <?= date('d/m/Y H:i', strtotime($ticket['fecha_creacion'])) ?>
                         </span>
@@ -867,16 +1087,35 @@ function obtenerIconoCalificacion($calificacion) {
                             </div>
                             <div class="col-md-6 mb-3">
                                 <div class="d-flex align-items-center mb-2">
-                                    <div class="bg-info rounded-circle p-2 me-3">
-                                        <i class="fas fa-user-graduate text-white"></i>
+                                    <div class="bg-success rounded-circle p-2 me-3">
+                                        <i class="fas fa-user-tie text-white"></i>
                                     </div>
                                     <div>
-                                        <small class="text-muted">Estudiante</small>
-                                        <h6 class="mb-0"><?= htmlspecialchars($ticket['nombre_estudiante']) ?></h6>
+                                        <small class="text-muted">Destinatario</small>
+                                        <h6 class="mb-0"><?= htmlspecialchars($ticket['destinatario']) ?></h6>
+                                        <small class="text-muted"><?= ucfirst($ticket['rol_destinatario']) ?></small>
                                     </div>
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Mostrar usuario asignado si existe -->
+                        <?php if (!empty($ticket['asignado_a'])): ?>
+                        <div class="row">
+                            <div class="col-12 mb-3">
+                                <div class="d-flex align-items-center mb-2">
+                                    <div class="bg-warning rounded-circle p-2 me-3">
+                                        <i class="fas fa-handshake text-white"></i>
+                                    </div>
+                                    <div>
+                                        <small class="text-muted">Asignado a</small>
+                                        <h6 class="mb-0"><?= htmlspecialchars($ticket['asignado_a']) ?></h6>
+                                        <small class="text-muted"><?= ucfirst($ticket['rol_asignado']) ?></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
 
                         <div class="mb-4">
                             <h6 class="border-bottom pb-2"><i class="fas fa-comment-dots me-2"></i>Mensaje</h6>
@@ -915,7 +1154,7 @@ function obtenerIconoCalificacion($calificacion) {
                     </div>
                 </div>
 
-                <!-- Historial de Acciones (reemplaza a Conversación) -->
+                <!-- Historial de Acciones -->
                 <div class="card mb-4 animated-card" style="animation-delay: 0.1s;">
                     <div class="card-header bg-purple text-white">
                         <h5 class="mb-0"><i class="fas fa-history me-2"></i>Historial de Acciones</h5>
@@ -1087,8 +1326,42 @@ function obtenerIconoCalificacion($calificacion) {
             </div>
 
             <div class="col-lg-4">
-                <!-- Panel de Información de Contacto Mejorado -->
+                <!-- Panel de Reasignación (NUEVO) -->
+                <?php if (in_array($rol_actual, ['rectoria', 'superusuario', 'orientador']) && $ticket['estado'] !== 'cerrado'): ?>
                 <div class="card mb-4 animated-card" style="animation-delay: 0.3s;">
+                    <div class="card-header bg-warning text-dark">
+                        <h5 class="mb-0"><i class="fas fa-exchange-alt me-2"></i>Reasignar Ticket</h5>
+                    </div>
+                    <div class="card-body">
+                        <form method="POST">
+                            <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
+                            <input type="hidden" name="reasignar_ticket" value="1">
+                            
+                            <div class="mb-3">
+                                <label class="form-label">Reasignar a:</label>
+                                <select class="form-select" name="usuario_asignado" required>
+                                    <option value="">Seleccionar usuario...</option>
+                                    <?php foreach ($usuarios_reasignacion as $usuario): ?>
+                                        <option value="<?= $usuario['id'] ?>" 
+                                                <?= $ticket['usuario_asignado_id'] == $usuario['id'] ? 'selected' : '' ?>>
+                                            <?= htmlspecialchars($usuario['nombre_completo']) ?> 
+                                            (<?= ucfirst($usuario['rol']) ?> - <?= $usuario['sede'] ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <small class="text-muted">Usuarios filtrados por sede: <?= $ticket['sede'] ?></small>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-warning w-100">
+                                <i class="fas fa-user-check me-2"></i> Reasignar Ticket
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                <?php endif; ?>
+
+                <!-- Panel de Información de Contacto Mejorado -->
+                <div class="card mb-4 animated-card" style="animation-delay: 0.4s;">
                     <div class="card-header bg-info text-white">
                         <h5 class="mb-0"><i class="fas fa-address-card me-2"></i>Información de Contacto</h5>
                     </div>
@@ -1134,8 +1407,8 @@ function obtenerIconoCalificacion($calificacion) {
                     </div>
                 </div>
 
-                <!-- Conversación (moved from left column) -->
-                <div class="card mb-4 animated-card" style="animation-delay: 0.4s;">
+                <!-- Conversación -->
+                <div class="card mb-4 animated-card" style="animation-delay: 0.5s;">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h5 class="mb-0"><i class="fas fa-comments me-2"></i>Conversación</h5>
                         <span class="badge bg-info"><?= count($respuestas) ?> respuestas</span>
@@ -1177,7 +1450,7 @@ function obtenerIconoCalificacion($calificacion) {
                 </div>
 
                 <!-- Panel de Acciones Rápidas Mejorado -->
-                <div class="card mb-4 animated-card" style="animation-delay: 0.5s;">
+                <div class="card mb-4 animated-card" style="animation-delay: 0.6s;">
                     <div class="card-header bg-warning text-dark">
                         <h5 class="mb-0"><i class="fas fa-bolt me-2"></i>Acciones Rápidas</h5>
                     </div>
@@ -1216,7 +1489,7 @@ function obtenerIconoCalificacion($calificacion) {
 
                 <!-- Acciones Administrativas Mejoradas -->
                 <?php if ($_SESSION['usuario_rol'] === 'superusuario'): ?>
-                <div class="card animated-card" style="animation-delay: 0.6s;">
+                <div class="card animated-card" style="animation-delay: 0.7s;">
                     <div class="card-header bg-danger text-white">
                         <h5 class="mb-0"><i class="fas fa-cog me-2"></i>Acciones Administrativas</h5>
                     </div>
