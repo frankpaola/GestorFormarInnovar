@@ -1,7 +1,7 @@
 <?php
 require_once '../../core/auth.php';
 require_once '../../core/db.php';
-verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','secretaria']);
 
 header('Content-Type: application/json');
 
@@ -11,8 +11,8 @@ if (!isset($_GET['id'])) {
     exit;
 }
 
-// Actualiza la consulta para incluir email y teléfono
-$stmt = $pdo->prepare("SELECT id, username, nombre_completo, email, telefono, rol FROM usuarios WHERE id = ?");
+// Consulta actualizada para incluir sede
+$stmt = $pdo->prepare("SELECT id, username, nombre_completo, email, telefono, rol, sede FROM usuarios WHERE id = ?");
 $stmt->execute([$_GET['id']]);
 $usuario = $stmt->fetch();
 

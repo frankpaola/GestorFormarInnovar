@@ -110,7 +110,6 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
         .card-icon {
             font-size: 2.5rem;
             margin-bottom: 1rem;
-            color: var(--primary-color);
         }
         
         .card-1 {
@@ -129,10 +128,42 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
             color: #6c757d;
         }
         
+        .card-3 {
+            border-top-color: var(--success-color);
+        }
+        
+        .card-3 .card-icon {
+            color: var(--success-color);
+        }
+        
+        .card-4 {
+            border-top-color: var(--info-color);
+        }
+        
+        .card-4 .card-icon {
+            color: var(--info-color);
+        }
+        
         .logout-btn {
             border-radius: 30px;
             padding: 5px 15px;
             font-weight: 500;
+        }
+        
+        .card-4 {
+            border-top-color: var(--info-color);
+        }
+        
+        .card-4 .card-icon {
+            color: var(--info-color);
+        }
+        
+        .card-5 {
+            border-top-color: var(--warning-color);
+        }
+        
+        .card-5 .card-icon {
+            color: var(--warning-color);
         }
     </style>
 </head>
@@ -146,7 +177,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
         
         <div class="row g-4">
             <!-- Tarjeta de Módulo PIAR -->
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <div class="card h-100 card-1">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
@@ -162,7 +193,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
             </div>
             
             <!-- Tarjeta de Módulo Tickets -->
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <div class="card h-100 card-2">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
@@ -176,7 +207,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
                     </div>
                 </div>
             </div>
-                        <!-- Tarjeta de Gestor Docentes -->
+            <!-- Tarjeta de Gestor Docentes -->
             <div class="col-md-4">
                 <div class="card h-100 card-4">
                     <div class="card-body text-center p-4">
@@ -190,6 +221,22 @@ include_once TEMPLATES_DIR . 'navbars/navbar_docente.php';
                         </a>
                     </div>
                 </div>
+            </div>
+            <!-- Nueva Tarjeta de Bitácoras -->
+            <div class="col-md-4">
+                <div class="card h-100 card-5">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-book"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Módulo de Bitácoras</h5>
+                        <p class="card-text mb-4">Sistema de registro y seguimiento de bitácoras</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/bitacora/dashboard_bitacoras.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Bitácoras
+                        </a>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     

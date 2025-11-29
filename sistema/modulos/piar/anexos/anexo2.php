@@ -7,6 +7,159 @@ require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
 verificarRol(['superusuario', 'director_grado','docente', 'coordinador','orientador','rectoria','gerencia']);
 
+// FUNCIÓN MEJORADA - SOLO 1 ACCIÓN Y 1 ESTRATEGIA POR ACTOR
+function generarRecomendacionesConIA($piar, $areasAprendizaje) {
+    $apiKey = OPENAI_API_KEY;
+    
+    if (empty($apiKey) || $apiKey === 'sk-tu-api-key-real-aqui') {
+        throw new Exception("❌ API Key de OpenAI no configurada. Por favor agrega tu API Key en config/paths.php");
+    }
+    
+    // Preparar datos completos del estudiante
+    $nombreCompleto = ($piar['nombres'] ?? '') . ' ' . ($piar['apellidos'] ?? '');
+    $datosEstudiante = [
+        'nombre' => trim($nombreCompleto),
+        'edad' => $piar['edad_estudiante'] ?? '',
+        'grado' => $piar['grado_estudiante'] ?? '',
+        'caracteristicas' => $piar['caracteristicas_estudiante'] ?? '',
+        'habilidades' => $piar['habilidades_aprendizajes'] ?? '',
+        'documento' => $piar['documento'] ?? ''
+    ];
+    
+    // Preparar información detallada de áreas y ajustes
+    $areasDetalladas = "";
+    if (!empty($areasAprendizaje)) {
+        foreach ($areasAprendizaje as $area) {
+            $areasDetalladas .= "🔹 **" . ($area['area_nombre'] ?? 'Área') . "**\n";
+            $areasDetalladas .= "   • Objetivos: " . ($area['objetivos'] ?? 'No especificado') . "\n";
+            $areasDetalladas .= "   • Barreras: " . ($area['barreras'] ?? 'No identificadas') . "\n";
+            $areasDetalladas .= "   • Ajustes: " . ($area['ajustes'] ?? 'No definidos') . "\n";
+            $areasDetalladas .= "   • Evaluación: " . ($area['evaluacion'] ?? 'No establecida') . "\n\n";
+        }
+    }
+    
+    if (empty($areasDetalladas)) {
+        $areasDetalladas = "Aún no se han definido áreas de aprendizaje con ajustes razonables.";
+    }
+
+    // Construir el prompt mejorado - SOLO 1 ACCIÓN Y 1 ESTRATEGIA
+$prompt = "Eres un especialista en educación inclusiva con amplia experiencia en diseño de Planes Individuales de Ajustes Razonables (PIAR). 
+
+**CONTEXTO COMPLETO DEL ESTUDIANTE:**
+
+📋 **INFORMACIÓN PERSONAL:**
+- Nombre: {$datosEstudiante['nombre']}
+- Documento: {$datosEstudiante['documento']}
+- Edad: {$datosEstudiante['edad']}
+- Grado: {$datosEstudiante['grado']}
+
+🎯 **CARACTERÍSTICAS Y PERFIL:**
+{$datosEstudiante['caracteristicas']}
+
+💡 **HABILIDADES Y COMPETENCIAS:**
+{$datosEstudiante['habilidades']}
+
+📚 **ANÁLISIS POR ÁREAS DE APRENDIZAJE Y AJUSTES:**
+{$areasDetalladas}
+
+**INSTRUCCIONES ESPECÍFICAS PARA LAS RECOMENDACIONES:**
+
+Genera recomendaciones **argumentadas, específicas y contextualizadas** para el Plan de Mejoramiento Institucional. Cada recomendación debe:
+
+1. **Basarse directamente** en la información proporcionada sobre el estudiante
+2. **Considerar las barreras identificadas** en cada área
+3. **Relacionarse con los ajustes razonables** propuestos
+4. **Ser práctica, realista y aplicable** en el contexto escolar
+5. **Incluir fundamentación pedagógica** breve pero sustancial
+6. **Promover la inclusión educativa** desde diferentes perspectivas
+
+**FORMATO REQUERIDO PARA CADA ACTOR - SOLO 1 ACCIÓN Y 1 ESTRATEGIA:**
+
+[FAMILIA, CUIDADORES O CON QUIENES VIVE]
+ACCIONES: [1 acción concreta, específica y relacionada con las características del estudiante. Debe ser detallada y bien argumentada]
+ESTRATEGIAS: [1 estrategia fundamentada que responda a las necesidades identificadas. Debe explicar cómo implementar la acción]
+
+[DOCENTES]
+ACCIONES: [1 acción pedagógica específica que responda a las barreras académicas identificadas. Bien desarrollada]
+ESTRATEGIAS: [1 estrategia didáctica que se alinee con los ajustes razonables propuestos. Explicar implementación]
+
+[DIRECTIVOS]
+ACCIONES: [1 acción de gestión que facilite la implementación de los ajustes. Específica y realista]
+ESTRATEGIAS: [1 estrategia institucional que cree condiciones para la inclusión. Bien fundamentada]
+
+[ADMINISTRATIVOS]
+ACCIONES: [1 acción de apoyo administrativo que elimine barreras. Concreta y aplicable]
+ESTRATEGIAS: [1 estrategia organizacional que optimice procesos. Explicar procedimiento]
+
+[PARES (Sus compañeros)]
+ACCIONES: [1 acción de sensibilización y apoyo entre iguales. Práctica y realizable]
+ESTRATEGIAS: [1 estrategia de inclusión social en el aula. Bien desarrollada]
+
+**INSTRUCCIONES CRÍTICAS:**
+- **NO agregues** conclusiones, resúmenes o textos finales después de las recomendaciones
+- **NO incluyas** frases como \"Estas recomendaciones están diseñadas para...\", \"En conclusión...\", \"Para finalizar...\"
+- **DETENTE inmediatamente** después de la última estrategia del último actor
+- **SOLO genera** el contenido dentro del formato especificado, nada más
+
+**CRITERIOS DE CALIDAD:**
+- Las recomendaciones deben ser **específicas y personalizadas**
+- Deben **referenciar explícitamente** la información del estudiante cuando sea relevante
+- Deben mostrar **coherencia** con los ajustes razonables planteados
+- Deben incluir **elementos de fundamentación** educativa
+- Deben ser **medibles y evaluables** en su implementación
+- **SOLO 1 ACCIÓN Y 1 ESTRATEGIA** por actor, pero bien desarrolladas
+
+**IMPORTANTE:** DEBES incluir tanto ACCIONES como ESTRATEGIAS para CADA actor. No omitas ninguno de los dos campos.
+Por favor, genera recomendaciones que realmente aporten valor al proceso educativo del estudiante y que sean fácilmente implementables por cada actor involucrado.";
+
+
+    // Hacer la petición a OpenAI con menos tokens
+    $data = [
+        'model' => 'gpt-4o-mini',
+        'messages' => [
+            [
+                'role' => 'user',
+                'content' => $prompt
+            ]
+        ],
+        'max_tokens' => 1800,
+        'temperature' => 0.7
+    ];
+    
+    $ch = curl_init();
+    curl_setopt_array($ch, [
+        CURLOPT_URL => 'https://api.openai.com/v1/chat/completions',
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($data),
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $apiKey
+        ],
+        CURLOPT_TIMEOUT => 30
+    ]);
+    
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = curl_error($ch);
+    curl_close($ch);
+    
+    if ($error) {
+        throw new Exception("Error de conexión: " . $error);
+    }
+    
+    if ($httpCode !== 200) {
+        throw new Exception("Error del servidor OpenAI (Código: $httpCode)");
+    }
+    
+    $responseData = json_decode($response, true);
+    
+    if (!isset($responseData['choices'][0]['message']['content'])) {
+        throw new Exception("No se pudo generar la respuesta de IA");
+    }
+    
+    return $responseData['choices'][0]['message']['content'];
+}
 $piarId = intval($_GET['id']);
 
 // Obtener datos PIAR y estudiante
@@ -38,6 +191,19 @@ if (!empty($anexo['id'])) {
     $stmtAreas = $pdo->prepare("SELECT * FROM piar_anexo2_areas WHERE anexo2_id = ?");
     $stmtAreas->execute([$anexo['id']]);
     $areasAprendizaje = $stmtAreas->fetchAll();
+}
+
+// PROCESAR SOLICITUD DE GENERACIÓN CON IA
+if (isset($_GET['generar_ia']) && $_GET['generar_ia'] == '1') {
+    try {
+        $recomendacionesIA = generarRecomendacionesConIA($piar, $areasAprendizaje);
+        $_SESSION['recomendaciones_ia_texto'] = $recomendacionesIA;
+        $_SESSION['exito'] = "✅ Recomendaciones generadas con IA correctamente";
+    } catch (Exception $e) {
+        $_SESSION['error'] = "❌ Error al generar con IA: " . $e->getMessage();
+    }
+    header("Location: anexo2.php?id=$piarId");
+    exit;
 }
 
 // Procesar formulario

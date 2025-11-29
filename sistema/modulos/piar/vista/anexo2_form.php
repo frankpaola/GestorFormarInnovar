@@ -259,8 +259,13 @@
 
 <!-- Sección 5: Recomendaciones para el Plan de Mejoramiento -->
 <div class="card mb-4">
-    <div class="card-header bg-primary text-white">
+    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
         <h5 class="mb-0">Recomendaciones para el Plan de Mejoramiento Institucional</h5>
+        <a href="anexo2.php?id=<?= $piarId ?>&generar_ia=1" 
+           class="btn btn-warning btn-sm" 
+           onclick="return confirm('¿Generar recomendaciones automáticamente con IA? Esto reemplazará las recomendaciones actuales.')">
+            <i class="bi bi-robot"></i> Generar con IA
+        </a>
     </div>
     <div class="card-body">
         <?php
@@ -272,7 +277,7 @@
             'PARES (Sus compañeros)'
         ];
         
-        // Obtener recomendaciones existentes
+        // Obtener recomendaciones existentes de la base de datos
         $recomendaciones = [];
         if (!empty($anexo['id'])) {
             $stmtRec = $pdo->prepare("SELECT * FROM piar_anexo2_recomendaciones WHERE anexo2_id = ?");
@@ -280,6 +285,92 @@
             while ($row = $stmtRec->fetch()) {
                 $recomendaciones[$row['actor']] = $row;
             }
+        }
+        
+        // Procesar recomendaciones generadas por IA si existen - VERSIÓN MEJORADA
+        if (isset($_SESSION['recomendaciones_ia_texto'])) {
+            $textoIA = $_SESSION['recomendaciones_ia_texto'];
+            
+            // MEJOR PROCESAMIENTO - más robusto
+            $lineas = explode("\n", $textoIA);
+            $actorActual = '';
+            $modoActual = ''; // 'acciones' o 'estrategias'
+            
+            foreach ($lineas as $linea) {
+                $linea = trim($linea);
+                if (empty($linea)) continue;
+                
+                // Buscar inicio de actor
+                foreach ($actores as $actor) {
+                    if (strpos($linea, $actor) !== false) {
+                        $actorActual = $actor;
+                        $modoActual = '';
+                        // Inicializar ambos campos para este actor
+                        if (!isset($recomendaciones[$actorActual])) {
+                            $recomendaciones[$actorActual] = ['acciones' => '', 'estrategias' => ''];
+                        }
+                        continue 2;
+                    }
+                }
+                
+                // Si estamos procesando un actor
+                if ($actorActual) {
+                    // Detectar cambio de modo
+                    if (strpos($linea, 'ACCIONES:') !== false) {
+                        $modoActual = 'acciones';
+                        $contenido = trim(str_replace('ACCIONES:', '', $linea));
+                        if (!empty($contenido)) {
+                            $recomendaciones[$actorActual]['acciones'] = $contenido;
+                        }
+                        continue;
+                    } elseif (strpos($linea, 'ESTRATEGIAS:') !== false) {
+                        $modoActual = 'estrategias';
+                        $contenido = trim(str_replace('ESTRATEGIAS:', '', $linea));
+                        if (!empty($contenido)) {
+                            $recomendaciones[$actorActual]['estrategias'] = $contenido;
+                        }
+                        continue;
+                    }
+                    
+                    // Si es contenido, agregarlo al modo actual
+                    if ($modoActual === 'acciones' && !empty($linea)) {
+                        if (!empty($recomendaciones[$actorActual]['acciones'])) {
+                            $recomendaciones[$actorActual]['acciones'] .= " " . $linea;
+                        } else {
+                            $recomendaciones[$actorActual]['acciones'] = $linea;
+                        }
+                    } elseif ($modoActual === 'estrategias' && !empty($linea)) {
+                        if (!empty($recomendaciones[$actorActual]['estrategias'])) {
+                            $recomendaciones[$actorActual]['estrategias'] .= " " . $linea;
+                        } else {
+                            $recomendaciones[$actorActual]['estrategias'] = $linea;
+                        }
+                    } elseif (empty($modoActual)) {
+                        // Si no hay modo definido pero hay contenido, asignar a acciones
+                        if (empty($recomendaciones[$actorActual]['acciones'])) {
+                            $recomendaciones[$actorActual]['acciones'] = $linea;
+                        } else {
+                            $recomendaciones[$actorActual]['estrategias'] = $linea;
+                        }
+                    }
+                }
+            }
+            
+            // GARANTIZAR que todos los actores tengan ambos campos
+            foreach ($actores as $actor) {
+                if (!isset($recomendaciones[$actor])) {
+                    $recomendaciones[$actor] = ['acciones' => '', 'estrategias' => ''];
+                } else {
+                    if (!isset($recomendaciones[$actor]['acciones'])) {
+                        $recomendaciones[$actor]['acciones'] = '';
+                    }
+                    if (!isset($recomendaciones[$actor]['estrategias'])) {
+                        $recomendaciones[$actor]['estrategias'] = '';
+                    }
+                }
+            }
+            
+            unset($_SESSION['recomendaciones_ia_texto']);
         }
         ?>
         
@@ -294,23 +385,36 @@
                 </thead>
                 <tbody>
                     <?php foreach ($actores as $actor): ?>
-                        <?php $datos = $recomendaciones[$actor] ?? ['acciones' => '', 'estrategias' => '']; ?>
+                        <?php 
+                        $datos = $recomendaciones[$actor] ?? ['acciones' => '', 'estrategias' => ''];
+                        ?>
                         <tr>
                             <td class="table-secondary">
                                 <strong><?= $actor ?></strong>
                             </td>
                             <td>
-                                <textarea class="form-control form-control-sm" rows="3"
-                                          name="recomendaciones[<?= htmlspecialchars($actor) ?>][acciones]"><?= htmlspecialchars($datos['acciones']) ?></textarea>
+                                <textarea class="form-control form-control-sm" rows="4"
+                                          name="recomendaciones[<?= htmlspecialchars($actor) ?>][acciones]"
+                                          placeholder="Acciones específicas y concretas..."><?= htmlspecialchars($datos['acciones']) ?></textarea>
                             </td>
                             <td>
-                                <textarea class="form-control form-control-sm" rows="3"
-                                          name="recomendaciones[<?= htmlspecialchars($actor) ?>][estrategias]"><?= htmlspecialchars($datos['estrategias']) ?></textarea>
+                                <textarea class="form-control form-control-sm" rows="4"
+                                          name="recomendaciones[<?= htmlspecialchars($actor) ?>][estrategias]"
+                                          placeholder="Estrategias prácticas a implementar..."><?= htmlspecialchars($datos['estrategias']) ?></textarea>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
             </table>
+        </div>
+        
+        <div class="alert alert-info mt-3">
+            <small>
+                <i class="bi bi-lightbulb"></i> 
+                <strong>Consejo:</strong> Complete primero las secciones de "Características del estudiante" 
+                y "Ajustes Razonables", luego haga clic en "Generar con IA" para obtener recomendaciones 
+                automáticas personalizadas.
+            </small>
         </div>
     </div>
 </div>

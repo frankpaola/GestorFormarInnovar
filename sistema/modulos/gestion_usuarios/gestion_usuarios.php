@@ -1,7 +1,7 @@
 <?php
 require_once '../../core/auth.php';
 require_once '../../core/db.php';
-verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia']);
+verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','secretaria']);
 
 // Obtener lista de usuarios CON SEDE
 $stmt = $pdo->prepare("SELECT id, username, nombre_completo, email, telefono, rol, sede FROM usuarios ORDER BY creado_en DESC");
@@ -38,7 +38,7 @@ $usuarios = $stmt->fetchAll();
                             <th>Email</th>
                             <th>Teléfono</th>
                             <th>Rol</th>
-                            <th>Sede</th> <!-- NUEVA COLUMNA -->
+                            <th>Sede</th>
                             <th>Acciones</th>
                         </tr>
                     </thead>
@@ -57,7 +57,8 @@ $usuarios = $stmt->fetchAll();
                                     ($usuario['rol'] === 'director_grado' ? 'info' :
                                     ($usuario['rol'] === 'coordinador' ? 'warning' :
                                     ($usuario['rol'] === 'orientador' ? 'secondary' :
-                                    ($usuario['rol'] === 'rectoria' ? 'danger' : 'dark')))))
+                                    ($usuario['rol'] === 'rectoria' ? 'danger' :
+                                    ($usuario['rol'] === 'secretaria' ? 'secondary' : 'dark'))))))
                                 ?>">
                                     <?= ucfirst(str_replace('_', ' ', $usuario['rol'])) ?>
                                 </span>
@@ -198,7 +199,7 @@ $usuarios = $stmt->fetchAll();
         const opcionTodas = document.getElementById('opcion_todas');
         const sedeSelect = document.getElementById('sede');
         
-        if (rol === 'superusuario' || rol === 'gerencia') {
+        if (rol === 'superusuario' || rol === 'gerencia' || rol === 'secretaria') {
             opcionTodas.style.display = 'block';
         } else {
             opcionTodas.style.display = 'none';

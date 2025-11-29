@@ -122,6 +122,30 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
         .card-3 .card-icon {
             color: var(--success-color);
         }
+        
+        .card-4 {
+            border-top-color: var(--info-color);
+        }
+        
+        .card-4 .card-icon {
+            color: var(--info-color);
+        }
+        
+        .card-5 {
+            border-top-color: var(--warning-color);
+        }
+        
+        .card-5 .card-icon {
+            color: var(--warning-color);
+        }
+        
+        .card-6 {
+            border-top-color: #9c27b0;
+        }
+        
+        .card-6 .card-icon {
+            color: #9c27b0;
+        }
     </style>
 </head>
 <body>
@@ -180,6 +204,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                     </div>
                 </div>
             </div>
+            
             <!-- Tarjeta de Gestor Docentes -->
             <div class="col-md-4">
                 <div class="card h-100 card-4">
@@ -188,12 +213,45 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                             <i class="fas fa-chalkboard-teacher"></i>
                         </div>
                         <h5 class="card-title mb-3">Gestor Docentes</h5>
-                        <p class="card-text mb-4">Accede al centro de gestión académica</p>
+                        <p class="card-text mb-4">Accede al centro de gestión académica para docentes</p>
                         <a href="<?= BASE_URL ?>sistema/modulos/gestor_docentes/dashboard.php" class="btn btn-card">
                             <i class="fas fa-arrow-right me-1"></i> Gestor Docentes
                         </a>
                     </div>
                 </div>
+            </div>
+            
+            <!-- Nueva Tarjeta de Bitácoras -->
+            <div class="col-md-4">
+                <div class="card h-100 card-5">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-book"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Módulo de Bitácoras</h5>
+                        <p class="card-text mb-4">Sistema de registro y seguimiento de bitácoras</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/bitacora/dashboard_bitacoras.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Bitácoras
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Nueva Tarjeta de Módulo Admisiones -->
+            <div class="col-md-4">
+                <div class="card h-100 card-6">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-user-graduate"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Módulo de Admisiones</h5>
+                        <p class="card-text mb-4">Gestión del proceso de admisión de estudiantes</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/admisiones/dashboard.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Admisiones
+                        </a>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     

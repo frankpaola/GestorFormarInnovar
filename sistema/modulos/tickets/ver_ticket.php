@@ -337,9 +337,9 @@ else if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 function calcularPlazoTicket($tipo) {
     switch ($tipo) {
-        case 'peticion': return 8;
-        case 'queja': return 6;
-        case 'reclamo': return 3;
+        case 'peticion': return 10;
+        case 'queja': return 15;
+        case 'reclamo': return 15;
         case 'sugerencia': return 10;
         case 'felicitacion': return 30; // Plazo más largo para felicitaciones
         default: return 10;

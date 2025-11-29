@@ -55,6 +55,7 @@ function autenticarUsuario($username, $password) {
         $_SESSION['usuario_id'] = $usuario['id'];
         $_SESSION['usuario_rol'] = $usuario['rol'];
         $_SESSION['usuario_nombre'] = $usuario['nombre_completo'];
+        $_SESSION['usuario_sede'] = $usuario['sede']; // Agregar sede a la sesión
         return true;
     }
     
@@ -88,9 +89,28 @@ function redirigirSegunRol() {
         case 'orientador':
             header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/orientador.php');
             break;
+        case 'secretaria':
+            header('Location: ' . BASE_URL . 'sistema/modulos/dashboard/secretaria.php');
+            break;
         default:
             header('Location: ' . BASE_URL . 'index.php');
     }
     exit;
+}
+
+// Función para obtener el rol actual del usuario
+function obtenerRolActual() {
+    return $_SESSION['usuario_rol'] ?? null;
+}
+
+// Función para obtener la sede actual del usuario
+function obtenerSedeActual() {
+    return $_SESSION['usuario_sede'] ?? null;
+}
+
+// Función para verificar si el usuario tiene acceso a todas las sedes
+function tieneAccesoTodasSedes() {
+    $rol = obtenerRolActual();
+    return in_array($rol, ['superusuario', 'gerencia', 'secretaria']);
 }
 ?>
