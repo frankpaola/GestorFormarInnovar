@@ -881,34 +881,72 @@ body {
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
     
     <script>
-        $(document).ready(function() {
-            // Configurar DataTables CON LAS FLECHITAS
-            const table = $('#tablaAdmisiones').DataTable({
-                language: {
-                    url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json'
-                },
-                pageLength: 25,
-                lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "Todos"]],
-                order: [[0, 'desc']],
-                dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>rt<"row"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
-                scrollX: true,
-                autoWidth: false
-            });
+$(document).ready(function() {
+    // Configurar DataTables CON LAS FLECHITAS
+    const table = $('#tablaAdmisiones').DataTable({
+        language: {
+            url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json'
+        },
+        pageLength: 25,
+        lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "Todos"]],
+        columnDefs: [
+            {
+                targets: 0, // Primera columna (Fecha Inscripción)
+                type: 'date-euro', // Especificar el tipo de fecha europea (DD/MM/YYYY)
+                render: function(data, type, row) {
+                    // Para visualización, mostrar como está
+                    if (type === 'display' || type === 'filter') {
+                        return data;
+                    }
+                    // Para ordenamiento, convertir a formato ISO
+                    if (data) {
+                        const parts = data.split('/');
+                        if (parts.length === 3) {
+                            return parts[2] + '-' + parts[1] + '-' + parts[0];
+                        }
+                    }
+                    return data;
+                }
+            },
+            {
+                targets: -3, // Columna de Fecha Matrícula (penúltima tercera)
+                type: 'date-euro',
+                render: function(data, type, row) {
+                    // Para visualización, mostrar como está
+                    if (type === 'display' || type === 'filter') {
+                        return data;
+                    }
+                    // Para ordenamiento, convertir a formato ISO
+                    if (data && data !== 'No matriculado') {
+                        const parts = data.split('/');
+                        if (parts.length === 3) {
+                            return parts[2] + '-' + parts[1] + '-' + parts[0];
+                        }
+                    }
+                    return '1970-01-01'; // Valor por defecto para fechas vacías
+                }
+            }
+        ],
+        order: [[0, 'desc']], // Ordenar por primera columna descendente
+        dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>rt<"row"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
+        scrollX: true,
+        autoWidth: false
+    });
 
-            // Inicializar Flatpickr para fecha de matrícula
-            flatpickr("#edit_fecha_matricula", {
-                dateFormat: "d/m/Y",
-                locale: "es",
-                allowInput: true,
-                disableMobile: true
-            });
+    // Inicializar Flatpickr para fecha de matrícula
+    flatpickr("#edit_fecha_matricula", {
+        dateFormat: "d/m/Y",
+        locale: "es",
+        allowInput: true,
+        disableMobile: true
+    });
 
-            // Configurar tooltips de Bootstrap
-            const tooltipTriggerList = [].slice.call(document.querySelectorAll('[title]'));
-            const tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
-                return new bootstrap.Tooltip(tooltipTriggerEl);
-            });
-        });
+    // Configurar tooltips de Bootstrap
+    const tooltipTriggerList = [].slice.call(document.querySelectorAll('[title]'));
+    const tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+        return new bootstrap.Tooltip(tooltipTriggerEl);
+    });
+});
 
         function editarAdmision(id) {
             fetch(`obtener_admision.php?id=${id}`)

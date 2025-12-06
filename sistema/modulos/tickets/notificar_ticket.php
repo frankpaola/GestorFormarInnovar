@@ -11,8 +11,8 @@ $db_name = 'gestion_educativa';
 $email_config = [
     'smtp_server' => 'smtp.gmail.com',
     'smtp_port' => 587,
-    'email_user' => 'andrescortes0422@gmail.com',
-    'email_password' => 'znrl xccm fsjq hcwr'
+    'email_user' => '',
+    'email_password' => ''
 ];
 
 // URL del logo del colegio

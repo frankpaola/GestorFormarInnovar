@@ -146,6 +146,15 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
         .card-6 .card-icon {
             color: #607d8b;
         }
+        
+        /* Nuevo estilo para tarjeta de asistencia */
+        .card-7 {
+            border-top-color: #ff6b6b;
+        }
+        
+        .card-7 .card-icon {
+            color: #ff6b6b;
+        }
     </style>
 </head>
 <body>
@@ -248,6 +257,22 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                         <p class="card-text mb-4">Sistema de gestión y seguimiento de procesos de admisión</p>
                         <a href="<?= BASE_URL ?>sistema/modulos/admisiones/dashboard.php" class="btn btn-card">
                             <i class="fas fa-arrow-right me-1"></i> Gestionar Admisiones
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- NUEVA Tarjeta de Módulo Asistencia -->
+            <div class="col-md-4">
+                <div class="card h-100 card-7">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-calendar-check"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Módulo de Asistencia</h5>
+                        <p class="card-text mb-4">Sistema de seguimiento y control de asistencia</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/asistencia/dashboard.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Acceder a Asistencia
                         </a>
                     </div>
                 </div>
