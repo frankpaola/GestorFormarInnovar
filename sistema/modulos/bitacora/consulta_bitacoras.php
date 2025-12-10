@@ -1,18 +1,16 @@
 <?php
+//consulta_bitacoras.php
 require_once '../../config/paths.php';
 require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
 require_once CORE_DIR . 'sedes.php';
-verificarRol(['superusuario','coordinador','orientador','docente','rectoria','gerencia']);
+verificarRol(['superusuario','coordinador','orientador','docente','rectoria','gerencia','director_grado']);
 
-// PARA EL NAVBAR: usar la variable original
 $rol = isset($_SESSION['rol']) ? $_SESSION['rol'] : 'superusuario';
-
-// PARA EL BOTÓN DE ELIMINAR: usar la variable correcta de auth.php
 $rol_para_eliminar = isset($_SESSION['usuario_rol']) ? $_SESSION['usuario_rol'] : 'superusuario';
-
 $usuario_id = isset($_SESSION['usuario_id']) ? $_SESSION['usuario_id'] : null;
 $sede_usuario = obtenerSedeUsuario($usuario_id, $pdo);
+
 // Obtener ciudades para el filtro - FILTRADO POR SEDE
 function obtenerCiudades($sede_usuario) {
     global $pdo;
@@ -30,7 +28,42 @@ function obtenerCiudades($sede_usuario) {
     }
 }
 
-// Obtener bitácoras según filtros - CON FILTRO DE SEDE
+// Obtener estudiantes de una bitácora
+function obtenerEstudiantesBitacora($bitacora_id) {
+    global $pdo;
+    try {
+        // Obtener estudiantes de la tabla de bitácoras múltiples
+        $stmt = $pdo->prepare("
+            SELECT DISTINCT e.nombre_completo 
+            FROM gf_bitacoras_estudiantes be
+            JOIN gf_estudiantes e ON be.estudiante_id = e.id
+            WHERE be.bitacora_id = ?
+            ORDER BY e.nombre_completo
+        ");
+        $stmt->execute([$bitacora_id]);
+        $estudiantes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        // Si no hay estudiantes en bitácoras múltiples, buscar en inscripción original
+        if (empty($estudiantes)) {
+            $stmt = $pdo->prepare("
+                SELECT e.nombre_completo 
+                FROM gf_bitacoras b
+                JOIN gf_inscripciones i ON b.inscripcion_id = i.id
+                JOIN gf_estudiantes e ON i.estudiante_id = e.id
+                WHERE b.id = ?
+            ");
+            $stmt->execute([$bitacora_id]);
+            $estudiantes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        
+        return $estudiantes;
+    } catch (Exception $e) {
+        error_log("Error obteniendo estudiantes de bitácora: " . $e->getMessage());
+        return [];
+    }
+}
+
+// Obtener bitácoras según filtros - CON FILTRO DE SEDE (ACTUALIZADO)
 function obtenerBitacoras($filtros = [], $sede_usuario) {
     global $pdo;
     
@@ -38,22 +71,30 @@ function obtenerBitacoras($filtros = [], $sede_usuario) {
     $params = [];
     
     $sql = "
-        SELECT 
+        SELECT DISTINCT
             b.id,
             b.semana,
             b.año,
             b.observaciones,
             b.fecha_revision,
             b.creado_en,
-            e.nombre_completo as estudiante_nombre,
+            b.es_otra_asignatura,
+            b.otra_asignatura,
+            b.imagen_nombre,
+            b.imagen_tipo,
+            b.es_multiple,
             c.nombre as curso_nombre,
             c.ciudad,
             c.grado
         FROM gf_bitacoras b
         JOIN gf_inscripciones i ON b.inscripcion_id = i.id
-        JOIN gf_estudiantes e ON i.estudiante_id = e.id
         JOIN gf_cursos c ON i.curso_id = c.id
     ";
+    
+    // Si hay filtro por estudiante, necesitamos unir la tabla de bitácoras_estudiantes
+    if (!empty($filtros['estudiante_id'])) {
+        $sql .= " JOIN gf_bitacoras_estudiantes be ON b.id = be.bitacora_id ";
+    }
     
     // Aplicar filtro de sede automáticamente
     if ($sede_usuario !== 'Todas') {
@@ -78,13 +119,19 @@ function obtenerBitacoras($filtros = [], $sede_usuario) {
     }
     
     if (!empty($filtros['estudiante_id'])) {
-        $whereConditions[] = "e.id = ?";
+        $whereConditions[] = "be.estudiante_id = ?";
         $params[] = $filtros['estudiante_id'];
     }
     
     if (!empty($filtros['semana'])) {
-        $whereConditions[] = "b.semana = ?";
-        $params[] = $filtros['semana'];
+        // Manejar semanas normales y especiales
+        if (in_array($filtros['semana'], ['sp1', 'sp2', 'sp3', 'sp4'])) {
+            $whereConditions[] = "b.semana = ?";
+            $params[] = $filtros['semana'];
+        } else {
+            $whereConditions[] = "b.semana = ?";
+            $params[] = intval($filtros['semana']);
+        }
     }
     
     // Siempre filtrar por 2025
@@ -97,7 +144,15 @@ function obtenerBitacoras($filtros = [], $sede_usuario) {
     }
     
     // Ordenar
-    $sql .= " ORDER BY b.año DESC, b.semana DESC, b.creado_en DESC";
+    $sql .= " ORDER BY 
+        CASE 
+            WHEN b.semana = 'sp1' THEN 8.5
+            WHEN b.semana = 'sp2' THEN 16.5
+            WHEN b.semana = 'sp3' THEN 24.5
+            WHEN b.semana = 'sp4' THEN 32.5
+            ELSE b.semana + 0
+        END DESC, 
+        b.creado_en DESC";
     
     try {
         $stmt = $pdo->prepare($sql);
@@ -164,6 +219,9 @@ $ciudades = obtenerCiudades($sede_usuario);
         .badge-semana {
             background: linear-gradient(135deg, #4361ee, #3a0ca3);
         }
+        .badge-sp {
+            background: linear-gradient(135deg, #f72585, #b5179e);
+        }
         .btn-primary {
             background: linear-gradient(135deg, #4361ee, #3a0ca3);
             border: none;
@@ -194,11 +252,152 @@ $ciudades = obtenerCiudades($sede_usuario);
             padding-top: 1rem;
             margin-top: 1rem;
         }
+        .estudiantes-list {
+            background: #e8f5e8;
+            border-radius: 5px;
+            padding: 0.5rem 1rem;
+            margin-bottom: 0.5rem;
+        }
+        .estudiantes-list ul {
+            margin-bottom: 0;
+            padding-left: 1.5rem;
+        }
+        .imagen-container {
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid #eee;
+        }
+        .imagen-preview {
+            max-width: 100%;
+            height: auto;
+            max-height: 200px;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            object-fit: contain;
+            background-color: #f8f9fa;
+        }
+        .imagen-preview:hover {
+            transform: scale(1.02);
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
+        }
+        .otro-asignatura {
+            background-color: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 5px;
+            padding: 0.5rem;
+            margin-top: 0.5rem;
+            font-size: 0.9em;
+        }
+        
+        /* Estilos para el modal de imagen */
+        .image-modal {
+            display: none;
+            position: fixed;
+            z-index: 9999;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            align-items: center;
+            justify-content: center;
+        }
+        .image-modal.active {
+            display: flex;
+        }
+        .image-modal-content {
+            max-width: 90%;
+            max-height: 90%;
+            margin: auto;
+            display: block;
+        }
+        .image-modal-container {
+            position: relative;
+            padding: 20px;
+        }
+        .image-modal-close {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            color: white;
+            font-size: 30px;
+            font-weight: bold;
+            cursor: pointer;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+        }
+        .image-modal-close:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        .image-modal-caption {
+            text-align: center;
+            color: white;
+            padding: 10px;
+            font-size: 0.9em;
+        }
+        .image-modal-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            z-index: 10000;
+        }
+        .image-modal-controls .btn {
+            background: rgba(0, 0, 0, 0.7);
+            border: none;
+            color: white;
+        }
+        .image-modal-controls .btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        .image-loader {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 1.5rem;
+        }
+        .image-loader.active {
+            display: block;
+        }
+        
+        /* Estilos para la galería de imágenes */
+        .imagen-thumbnail-container {
+            display: inline-block;
+            margin: 5px;
+            position: relative;
+        }
+        .imagen-indicator {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            border-radius: 50%;
+            width: 25px;
+            height: 25px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+        }
     </style>
 </head>
 <body>
     <?php 
-    // NAVBAR ORIGINAL - SIN CAMBIOS
     if ($rol == 'superusuario') {
         include TEMPLATES_DIR . 'navbars/navbar_admin.php';
     } else if (in_array($rol, ['gerencia', 'rectoria'])) {
@@ -213,22 +412,22 @@ $ciudades = obtenerCiudades($sede_usuario);
     <div class="container py-4">
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
-                <h2 class="text-primary mb-1"><i class="fas fa-search me-2"></i>Consulta de Bitácoras</h2>
+                <h2 class="text-primary mb-1">Consulta de Bitácoras</h2>
                 <?php if ($sede_usuario !== 'Todas'): ?>
                     <span class="badge bg-info">
-                        <i class="fas fa-map-marker-alt me-1"></i>Sede: <?php echo $sede_usuario; ?>
+                        Sede: <?php echo $sede_usuario; ?>
                     </span>
                 <?php endif; ?>
             </div>
             <a href="dashboard_bitacoras.php" class="btn btn-outline-secondary">
-                <i class="fas fa-arrow-left me-1"></i> Volver al Dashboard
+                Volver al Dashboard
             </a>
         </div>
 
         <div class="form-container">
             <form method="GET" id="filtroForm">
                 <div class="filter-section">
-                    <h5 class="mb-3 text-primary"><i class="fas fa-filter me-2"></i>Filtros de Búsqueda</h5>
+                    <h5 class="mb-3 text-primary">Filtros de Búsqueda</h5>
                     <div class="row g-3">
                         <div class="col-md-3">
                             <label class="form-label fw-bold">Sede/Ciudad</label>
@@ -269,7 +468,19 @@ $ciudades = obtenerCiudades($sede_usuario);
                             <label class="form-label fw-bold">Semana</label>
                             <select class="form-select" name="semana">
                                 <option value="">Todas las semanas</option>
-                                <?php for ($i = 1; $i <= 40; $i++): ?>
+                                <?php 
+                                // Generar semanas con periodos especiales
+                                for ($i = 1; $i <= 40; $i++):
+                                    if ($i == 8) {
+                                        echo '<option value="sp1"' . ($filtros['semana'] == 'sp1' ? ' selected' : '') . '>SP Primer Periodo</option>';
+                                    } elseif ($i == 16) {
+                                        echo '<option value="sp2"' . ($filtros['semana'] == 'sp2' ? ' selected' : '') . '>SP Segundo Periodo</option>';
+                                    } elseif ($i == 24) {
+                                        echo '<option value="sp3"' . ($filtros['semana'] == 'sp3' ? ' selected' : '') . '>SP Tercer Periodo</option>';
+                                    } elseif ($i == 32) {
+                                        echo '<option value="sp4"' . ($filtros['semana'] == 'sp4' ? ' selected' : '') . '>SP Cuarto Periodo</option>';
+                                    }
+                                ?>
                                     <option value="<?php echo $i; ?>" <?php echo ($filtros['semana'] == $i) ? 'selected' : ''; ?>>
                                         Semana <?php echo $i; ?>
                                     </option>
@@ -304,18 +515,22 @@ $ciudades = obtenerCiudades($sede_usuario);
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Estudiante</label>
-                            <select class="form-select" id="estudiante" name="estudiante_id" <?php echo empty($filtros['curso_id']) ? 'disabled' : ''; ?>>
+                            <select class="form-select" id="estudiante" name="estudiante_id" <?php echo (empty($filtros['ciudad']) || empty($filtros['grado'])) ? 'disabled' : ''; ?>>
                                 <option value="">Todos los estudiantes</option>
-                                <?php if (!empty($filtros['curso_id'])): ?>
+                                <?php if (!empty($filtros['ciudad']) && !empty($filtros['grado'])): ?>
                                     <?php 
+                                    // Buscar estudiantes que tienen bitácoras en este grado y ciudad
                                     $estudiantes_stmt = $pdo->prepare("
-                                        SELECT e.id, e.nombre_completo 
+                                        SELECT DISTINCT e.id, e.nombre_completo 
                                         FROM gf_estudiantes e
-                                        JOIN gf_inscripciones i ON e.id = i.estudiante_id
-                                        WHERE i.curso_id = ?
+                                        JOIN gf_bitacoras_estudiantes be ON e.id = be.estudiante_id
+                                        JOIN gf_bitacoras b ON be.bitacora_id = b.id
+                                        JOIN gf_inscripciones i ON b.inscripcion_id = i.id
+                                        JOIN gf_cursos c ON i.curso_id = c.id
+                                        WHERE c.ciudad = ? AND c.grado = ?
                                         ORDER BY e.nombre_completo
                                     ");
-                                    $estudiantes_stmt->execute([$filtros['curso_id']]);
+                                    $estudiantes_stmt->execute([$filtros['ciudad'], $filtros['grado']]);
                                     $estudiantes = $estudiantes_stmt->fetchAll(PDO::FETCH_ASSOC);
                                     foreach ($estudiantes as $est): ?>
                                         <option value="<?php echo $est['id']; ?>" <?php echo ($filtros['estudiante_id'] == $est['id']) ? 'selected' : ''; ?>>
@@ -329,10 +544,10 @@ $ciudades = obtenerCiudades($sede_usuario);
                     
                     <div class="mt-3">
                         <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-search me-2"></i>Buscar Bitácoras
+                            Buscar Bitácoras
                         </button>
                         <a href="consulta_bitacoras.php" class="btn btn-outline-secondary ms-2">
-                            <i class="fas fa-undo me-2"></i>Limpiar Filtros
+                            Limpiar Filtros
                         </a>
                     </div>
                 </div>
@@ -342,7 +557,7 @@ $ciudades = obtenerCiudades($sede_usuario);
         <div class="form-container">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="text-primary mb-0">
-                    <i class="fas fa-list me-2"></i>Resultados de la Búsqueda
+                    Resultados de la Búsqueda
                     <span class="badge bg-primary ms-2"><?php echo count($bitacoras); ?> registros</span>
                 </h5>
             </div>
@@ -354,56 +569,136 @@ $ciudades = obtenerCiudades($sede_usuario);
                     <p class="text-muted">No hay registros que coincidan con los filtros seleccionados.</p>
                 </div>
             <?php else: ?>
-                <?php foreach ($bitacoras as $bitacora): ?>
+                <?php foreach ($bitacoras as $bitacora): 
+                    $estudiantes = obtenerEstudiantesBitacora($bitacora['id']);
+                ?>
                     <div class="card bitacora-card">
                         <div class="card-body">
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <div>
                                     <h6 class="card-title mb-1">
-                                        <i class="fas fa-user-graduate me-2 text-primary"></i>
-                                        <?php echo htmlspecialchars($bitacora['estudiante_nombre']); ?>
+                                        <?php echo count($estudiantes); ?> Estudiante(s)
+                                        <?php if ($bitacora['es_multiple']): ?>
+                                            <span class="badge bg-info ms-2">Múltiple</span>
+                                        <?php endif; ?>
                                     </h6>
                                     <p class="text-muted mb-1 small">
-                                        <i class="fas fa-book me-1"></i><?php echo htmlspecialchars($bitacora['curso_nombre']); ?> | 
-                                        <i class="fas fa-graduation-cap me-1"></i><?php echo htmlspecialchars($bitacora['grado']); ?> | 
-                                        <i class="fas fa-map-marker-alt me-1"></i><?php echo htmlspecialchars($bitacora['ciudad']); ?>
+                                        <?php 
+                                        if ($bitacora['es_otra_asignatura']) {
+                                            echo '<span class="fw-bold">Otro:</span> ' . htmlspecialchars($bitacora['otra_asignatura']);
+                                        } else {
+                                            echo htmlspecialchars($bitacora['curso_nombre']);
+                                        }
+                                        ?> | 
+                                        <?php echo htmlspecialchars($bitacora['grado']); ?> | 
+                                        <?php echo htmlspecialchars($bitacora['ciudad']); ?>
                                     </p>
                                 </div>
                                 <div class="text-end">
-                                    <span class="badge badge-semana">Semana <?php echo $bitacora['semana']; ?></span>
+                                    <?php if (in_array($bitacora['semana'], ['sp1', 'sp2', 'sp3', 'sp4'])): ?>
+                                        <?php 
+                                        $nombres_semanas = [
+                                            'sp1' => 'SP Primer Periodo',
+                                            'sp2' => 'SP Segundo Periodo', 
+                                            'sp3' => 'SP Tercer Periodo',
+                                            'sp4' => 'SP Cuarto Periodo'
+                                        ];
+                                        ?>
+                                        <span class="badge badge-sp"><?php echo $nombres_semanas[$bitacora['semana']]; ?></span>
+                                    <?php else: ?>
+                                        <span class="badge badge-semana">Semana <?php echo $bitacora['semana']; ?></span>
+                                    <?php endif; ?>
                                     <span class="badge bg-secondary"><?php echo $bitacora['año']; ?></span>
                                     <br>
                                     <small class="text-muted">
-                                        <i class="fas fa-calendar me-1"></i>
                                         <?php echo date('d/m/Y', strtotime($bitacora['fecha_revision'])); ?>
                                     </small>
                                 </div>
                             </div>
                             
+                            <!-- Lista de estudiantes -->
+                            <?php if (!empty($estudiantes)): ?>
+                            <div class="estudiantes-list">
+                                <strong class="text-primary">Estudiantes:</strong>
+                                <ul>
+                                    <?php foreach ($estudiantes as $estudiante): ?>
+                                        <li><?php echo htmlspecialchars($estudiante['nombre_completo']); ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+                            <?php endif; ?>
+                            
+                            <!-- Nota para asignatura "Otro" -->
+                            <?php if ($bitacora['es_otra_asignatura']): ?>
+                                <div class="otro-asignatura">
+                                    <strong>Asignatura especial:</strong> Esta bitácora fue registrada para la asignatura "<?php echo htmlspecialchars($bitacora['otra_asignatura']); ?>"
+                                </div>
+                            <?php endif; ?>
+                            
+                            <!-- Observaciones -->
                             <div class="observaciones">
                                 <strong class="text-primary">Observaciones:</strong>
                                 <p class="mb-0 mt-1"><?php echo nl2br(htmlspecialchars($bitacora['observaciones'])); ?></p>
                             </div>
                             
-<!-- BOTÓN DE ELIMINAR SOLO PARA SUPERUSUARIO -->
-<?php if ($rol_para_eliminar === 'superusuario'): ?>
-<div class="admin-actions">
-    <form method="POST" action="eliminar_bitacora.php" class="d-inline" onsubmit="return confirmarEliminacion(this, event)">
-        <input type="hidden" name="bitacora_id" value="<?php echo $bitacora['id']; ?>">
-        <input type="hidden" name="redirect_url" value="<?php echo htmlspecialchars($_SERVER['REQUEST_URI']); ?>">
-        <button type="submit" class="btn btn-sm btn-outline-danger">
-            <i class="fas fa-trash me-1"></i>Eliminar Bitácora
-        </button>
-    </form>
-    <small class="text-muted ms-2">
-        <i class="fas fa-shield-alt me-1"></i>Solo visible para administradores
-    </small>
-</div>
-<?php endif; ?>
+                            <!-- Imagen si existe -->
+                            <?php if (!empty($bitacora['imagen_nombre'])): ?>
+                                <div class="imagen-container">
+                                    <strong class="text-primary">Imagen adjunta:</strong>
+                                    <div class="mt-2">
+                                        <div class="imagen-thumbnail-container">
+                                            <img src="<?php echo '../../uploads/bitacoras/' . htmlspecialchars($bitacora['imagen_nombre']); ?>" 
+                                                 class="imagen-preview"
+                                                 alt="Imagen de bitácora"
+                                                 onclick="openImageModal('<?php echo htmlspecialchars($bitacora['imagen_nombre']); ?>', 'Bitácora de la semana <?php echo $bitacora['semana']; ?>')"
+                                                 loading="lazy">
+                                        </div>
+                                        <div class="form-text mt-1">
+                                            Click en la imagen para ver en tamaño completo
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+                            
+                            <!-- BOTÓN DE ELIMINAR SOLO PARA SUPERUSUARIO -->
+                            <?php if ($rol_para_eliminar === 'superusuario'): ?>
+                            <div class="admin-actions">
+                                <form method="POST" action="eliminar_bitacora.php" class="d-inline" onsubmit="return confirmarEliminacion(this, event)">
+                                    <input type="hidden" name="bitacora_id" value="<?php echo $bitacora['id']; ?>">
+                                    <input type="hidden" name="redirect_url" value="<?php echo htmlspecialchars($_SERVER['REQUEST_URI']); ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                        Eliminar Bitácora
+                                    </button>
+                                </form>
+                                <small class="text-muted ms-2">
+                                    Solo visible para administradores
+                                </small>
+                            </div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- Modal de imagen personalizado -->
+    <div id="imageModal" class="image-modal">
+        <div class="image-modal-container">
+            <span class="image-modal-close" onclick="closeImageModal()">&times;</span>
+            <div class="image-loader" id="imageLoader">
+                <i class="fas fa-spinner fa-spin"></i> Cargando imagen...
+            </div>
+            <img id="modalImage" class="image-modal-content" alt="Imagen ampliada">
+            <div class="image-modal-caption" id="modalCaption"></div>
+            <div class="image-modal-controls">
+                <button class="btn btn-sm" onclick="downloadImage()">
+                    Descargar
+                </button>
+                <button class="btn btn-sm" onclick="closeImageModal()">
+                    Cerrar
+                </button>
+            </div>
         </div>
     </div>
 
@@ -414,38 +709,27 @@ $ciudades = obtenerCiudades($sede_usuario);
             <div class="modal-content">
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title" id="confirmDeleteModalLabel">
-                        <i class="fas fa-exclamation-triangle me-2"></i>Confirmar Eliminación
+                        Confirmar Eliminación
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="alert alert-danger">
-                        <i class="fas fa-skull-crossbones me-2"></i>
                         <strong>¡ADVERTENCIA CRÍTICA!</strong>
                     </div>
                     
                     <p>¿Está seguro que desea <strong class="text-danger">ELIMINAR PERMANENTEMENTE</strong> esta bitácora?</p>
                     
-                    <div class="border rounded p-3 bg-light">
-                        <strong>Información a eliminar:</strong>
-                        <ul class="mb-0 mt-2">
-                            <li>Registro de seguimiento del estudiante</li>
-                            <li>Observaciones y comentarios</li>
-                            <li>Fecha de revisión</li>
-                        </ul>
-                    </div>
-                    
                     <div class="alert alert-warning mt-3">
-                        <i class="fas fa-ban me-2"></i>
                         <strong>Esta acción NO se puede deshacer.</strong> Todos los datos serán eliminados permanentemente de la base de datos.
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                        <i class="fas fa-times me-1"></i> Cancelar
+                        Cancelar
                     </button>
                     <button type="button" class="btn btn-danger" id="confirmDeleteBtn">
-                        <i class="fas fa-trash me-1"></i> Sí, Eliminar Permanentemente
+                        Sí, Eliminar Permanentemente
                     </button>
                 </div>
             </div>
@@ -459,38 +743,140 @@ $ciudades = obtenerCiudades($sede_usuario);
         <?php if ($rol_para_eliminar === 'superusuario'): ?>
         let deleteForm = null;
 
-        // Función para confirmar eliminación
         function confirmarEliminacion(form, event) {
             event.preventDefault();
             deleteForm = form;
-            
-            // Mostrar modal de confirmación
             const confirmDeleteModal = new bootstrap.Modal(document.getElementById('confirmDeleteModal'));
             confirmDeleteModal.show();
-            
-            return false; // Prevenir envío inmediato del formulario
+            return false;
         }
 
-        // Confirmar eliminación
         document.getElementById('confirmDeleteBtn').addEventListener('click', function() {
             if (deleteForm) {
-                // Ocultar el modal
                 const confirmDeleteModal = bootstrap.Modal.getInstance(document.getElementById('confirmDeleteModal'));
                 confirmDeleteModal.hide();
-                
-                // Mostrar loading en el botón
                 const deleteBtn = deleteForm.querySelector('button[type="submit"]');
                 const originalHtml = deleteBtn.innerHTML;
-                deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Eliminando...';
+                deleteBtn.innerHTML = 'Eliminando...';
                 deleteBtn.disabled = true;
-                
-                // Enviar el formulario después de un breve delay
                 setTimeout(() => {
                     deleteForm.submit();
                 }, 500);
             }
         });
         <?php endif; ?>
+
+        // Funciones para el modal de imagen personalizado
+        let currentImageUrl = '';
+        let currentImageName = '';
+
+        function openImageModal(imageName, caption = '') {
+            currentImageName = imageName;
+            currentImageUrl = '../../uploads/bitacoras/' + imageName;
+            
+            const modal = document.getElementById('imageModal');
+            const modalImage = document.getElementById('modalImage');
+            const modalCaption = document.getElementById('modalCaption');
+            const imageLoader = document.getElementById('imageLoader');
+            
+            // Mostrar loader
+            modal.classList.add('active');
+            imageLoader.classList.add('active');
+            modalImage.style.display = 'none';
+            
+            // Cargar imagen
+            modalImage.onload = function() {
+                imageLoader.classList.remove('active');
+                modalImage.style.display = 'block';
+                
+                // Ajustar tamaño de la imagen
+                adjustImageSize(modalImage);
+            };
+            
+            modalImage.onerror = function() {
+                imageLoader.classList.remove('active');
+                modalImage.style.display = 'none';
+                modalCaption.textContent = 'Error al cargar la imagen';
+            };
+            
+            modalImage.src = currentImageUrl;
+            modalCaption.textContent = caption || 'Imagen de bitácora';
+            
+            // Bloquear scroll del body
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeImageModal() {
+            const modal = document.getElementById('imageModal');
+            const modalImage = document.getElementById('modalImage');
+            
+            modal.classList.remove('active');
+            modalImage.src = '';
+            
+            // Restaurar scroll del body
+            document.body.style.overflow = 'auto';
+        }
+
+        function downloadImage() {
+            if (currentImageUrl) {
+                const link = document.createElement('a');
+                link.href = currentImageUrl;
+                link.download = currentImageName || 'bitacora_imagen';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+        }
+
+        function adjustImageSize(imgElement) {
+            const modal = document.getElementById('imageModal');
+            const modalContent = imgElement.parentElement;
+            
+            const maxWidth = window.innerWidth * 0.9;
+            const maxHeight = window.innerHeight * 0.9;
+            
+            let width = imgElement.naturalWidth;
+            let height = imgElement.naturalHeight;
+            
+            if (width > maxWidth) {
+                height = height * (maxWidth / width);
+                width = maxWidth;
+            }
+            
+            if (height > maxHeight) {
+                width = width * (maxHeight / height);
+                height = maxHeight;
+            }
+            
+            imgElement.style.width = width + 'px';
+            imgElement.style.height = height + 'px';
+        }
+
+        // Cerrar modal con tecla ESC
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') {
+                closeImageModal();
+            }
+        });
+
+        // Cerrar modal al hacer click fuera de la imagen
+        document.getElementById('imageModal').addEventListener('click', function(event) {
+            if (event.target === this) {
+                closeImageModal();
+            }
+        });
+
+        // Pre-cargar imágenes al pasar el mouse sobre las miniaturas (opcional)
+        document.addEventListener('DOMContentLoaded', function() {
+            const previews = document.querySelectorAll('.imagen-preview');
+            previews.forEach(preview => {
+                preview.addEventListener('mouseenter', function() {
+                    // Crear una imagen oculta para precargar
+                    const img = new Image();
+                    img.src = this.src;
+                });
+            });
+        });
 
         document.getElementById('ciudad').addEventListener('change', function() {
             const ciudad = this.value;
@@ -527,6 +913,9 @@ $ciudades = obtenerCiudades($sede_usuario);
             const estudianteSelect = document.getElementById('estudiante');
             
             if (ciudad && grado) {
+                // Habilitar filtro de estudiantes al seleccionar grado
+                estudianteSelect.disabled = false;
+                
                 fetch(`ajax_bitacoras.php?action=cursos&ciudad=${encodeURIComponent(ciudad)}&grado=${encodeURIComponent(grado)}`)
                     .then(response => response.json())
                     .then(data => {
@@ -538,29 +927,38 @@ $ciudades = obtenerCiudades($sede_usuario);
                         }
                         cursoSelect.disabled = false;
                         
-                        estudianteSelect.disabled = true;
-                        estudianteSelect.innerHTML = '<option value="">Todos los estudiantes</option>';
+                        // Cargar estudiantes del grado y ciudad
+                        cargarEstudiantesFiltro(ciudad, grado);
                     });
             }
         });
 
-        document.getElementById('curso').addEventListener('change', function() {
-            const cursoId = this.value;
+        // Función para cargar estudiantes en el filtro
+        function cargarEstudiantesFiltro(ciudad, grado) {
             const estudianteSelect = document.getElementById('estudiante');
             
-            if (cursoId) {
-                fetch(`ajax_bitacoras.php?action=estudiantes&curso_id=${cursoId}`)
-                    .then(response => response.json())
-                    .then(data => {
-                        estudianteSelect.innerHTML = '<option value="">Todos los estudiantes</option>';
-                        if (data && data.length > 0) {
-                            data.forEach(estudiante => {
-                                estudianteSelect.innerHTML += `<option value="${estudiante.id}">${estudiante.nombre_completo}</option>`;
-                            });
-                        }
-                        estudianteSelect.disabled = false;
-                    });
-            }
+            fetch(`ajax_bitacoras.php?action=estudiantes_filtro&ciudad=${encodeURIComponent(ciudad)}&grado=${encodeURIComponent(grado)}`)
+                .then(response => response.json())
+                .then(data => {
+                    estudianteSelect.innerHTML = '<option value="">Todos los estudiantes</option>';
+                    if (data && data.length > 0) {
+                        data.forEach(estudiante => {
+                            const selected = ('<?php echo $filtros['estudiante_id'] ?? ''; ?>' == estudiante.id) ? 'selected' : '';
+                            estudianteSelect.innerHTML += `<option value="${estudiante.id}" ${selected}>${estudiante.nombre_completo}</option>`;
+                        });
+                    }
+                    estudianteSelect.disabled = false;
+                })
+                .catch(error => {
+                    console.error('Error cargando estudiantes:', error);
+                    estudianteSelect.innerHTML = '<option value="">Error al cargar estudiantes</option>';
+                });
+        }
+
+        // Modificar la función en ajax_bitacoras.php para agregar este nuevo action
+        document.getElementById('curso').addEventListener('change', function() {
+            const cursoId = this.value;
+            // Ya no deshabilitamos el filtro de estudiante al cambiar curso
         });
 
         function resetFiltros() {
@@ -592,15 +990,38 @@ $ciudades = obtenerCiudades($sede_usuario);
                         gradoSelect.innerHTML = '<option value="">Todos los grados</option>';
                         if (data && data.length > 0) {
                             data.forEach(grado => {
-                                gradoSelect.innerHTML += `<option value="${grado.grado}">${grado.grado}</option>`;
+                                const selected = ('<?php echo $filtros['grado'] ?? ''; ?>' == grado.grado) ? 'selected' : '';
+                                gradoSelect.innerHTML += `<option value="${grado.grado}" ${selected}>${grado.grado}</option>`;
                             });
                         }
                         gradoSelect.disabled = false;
                         
-                        cursoSelect.disabled = true;
-                        estudianteSelect.disabled = true;
-                        cursoSelect.innerHTML = '<option value="">Todos los cursos</option>';
-                        estudianteSelect.innerHTML = '<option value="">Todos los estudiantes</option>';
+                        // Si ya hay un grado seleccionado en los filtros, cargar cursos y estudiantes
+                        <?php if (!empty($filtros['grado'])): ?>
+                            setTimeout(() => {
+                                // Cargar cursos
+                                fetch(`ajax_bitacoras.php?action=cursos&ciudad=${encodeURIComponent(ciudad)}&grado=${encodeURIComponent('<?php echo $filtros['grado']; ?>')}`)
+                                    .then(response => response.json())
+                                    .then(data => {
+                                        cursoSelect.innerHTML = '<option value="">Todos los cursos</option>';
+                                        if (data && data.length > 0) {
+                                            data.forEach(curso => {
+                                                const selected = ('<?php echo $filtros['curso_id'] ?? ''; ?>' == curso.id) ? 'selected' : '';
+                                                cursoSelect.innerHTML += `<option value="${curso.id}" ${selected}>${curso.nombre}</option>`;
+                                            });
+                                        }
+                                        cursoSelect.disabled = false;
+                                    });
+                                
+                                // Cargar estudiantes
+                                cargarEstudiantesFiltro(ciudad, '<?php echo $filtros['grado']; ?>');
+                            }, 100);
+                        <?php else: ?>
+                            cursoSelect.disabled = true;
+                            estudianteSelect.disabled = true;
+                            cursoSelect.innerHTML = '<option value="">Todos los cursos</option>';
+                            estudianteSelect.innerHTML = '<option value="">Todos los estudiantes</option>';
+                        <?php endif; ?>
                     })
                     .catch(error => {
                         console.error('Error cargando grados automáticamente:', error);

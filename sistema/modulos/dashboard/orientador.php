@@ -139,13 +139,22 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
             color: var(--warning-color);
         }
         
-        /* Nuevo estilo para tarjeta de asistencia */
+        /* Estilo para tarjeta de asistencia */
         .card-6 {
             border-top-color: #ff6b6b;
         }
         
         .card-6 .card-icon {
             color: #ff6b6b;
+        }
+        
+        /* NUEVO: Estilo para tarjeta de reportes de justificaciones */
+        .card-7 {
+            border-top-color: #17a2b8;
+        }
+        
+        .card-7 .card-icon {
+            color: #17a2b8;
         }
     </style>
 </head>
@@ -222,7 +231,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                 </div>
             </div>
             
-            <!-- Nueva Tarjeta de Bitácoras -->
+            <!-- Tarjeta de Bitácoras -->
             <div class="col-md-4">
                 <div class="card h-100 card-5">
                     <div class="card-body text-center p-4">
@@ -238,7 +247,7 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                 </div>
             </div>
             
-            <!-- NUEVA Tarjeta de Módulo Asistencia -->
+            <!-- Tarjeta de Módulo Asistencia -->
             <div class="col-md-4">
                 <div class="card h-100 card-6">
                     <div class="card-body text-center p-4">
@@ -249,6 +258,22 @@ include_once TEMPLATES_DIR . 'navbars/navbar_admin.php';
                         <p class="card-text mb-4">Sistema de seguimiento y control de asistencia</p>
                         <a href="<?= BASE_URL ?>sistema/modulos/asistencia/dashboard.php" class="btn btn-card">
                             <i class="fas fa-arrow-right me-1"></i> Acceder a Asistencia
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- NUEVA TARJETA: Reportes de Justificaciones -->
+            <div class="col-md-4">
+                <div class="card h-100 card-7">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-file-alt"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Reportes de Justificaciones</h5>
+                        <p class="card-text mb-4">Revisa todos los reportes de novedades y justificaciones enviados por los acudientes.</p>
+                        <a href="<?= BASE_URL ?>sistema/modulos/asistencia/reportes_admin.php" class="btn btn-card">
+                            <i class="fas fa-arrow-right me-1"></i> Ver Reportes
                         </a>
                     </div>
                 </div>

@@ -22,6 +22,8 @@ verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','d
             --info-color: #2196f3;
             --warning-color: #ff9800;
             --danger-color: #f44336;
+            --teal-color: #17a2b8;
+            --indigo-color: #6610f2;
         }
         
         body {
@@ -116,6 +118,38 @@ verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','d
             color: var(--warning-color);
         }
         
+        .card-4 {
+            border-top-color: var(--teal-color);
+        }
+        
+        .card-4 .card-icon {
+            color: var(--teal-color);
+        }
+        
+        .card-5 {
+            border-top-color: var(--indigo-color);
+        }
+        
+        .card-5 .card-icon {
+            color: var(--indigo-color);
+        }
+        
+        .card-4 .btn-card {
+            background: linear-gradient(to right, #17a2b8, #138496);
+        }
+        
+        .card-4 .btn-card:hover {
+            background: linear-gradient(to right, #138496, #17a2b8);
+        }
+        
+        .card-5 .btn-card {
+            background: linear-gradient(to right, #6610f2, #5a0bd9);
+        }
+        
+        .card-5 .btn-card:hover {
+            background: linear-gradient(to right, #5a0bd9, #6610f2);
+        }
+        
         .logout-btn {
             border-radius: 30px;
             padding: 5px 15px;
@@ -128,6 +162,16 @@ verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','d
         
         .external-link:hover {
             background: linear-gradient(to right, #3f37c9, #4361ee);
+        }
+        
+        .disabled-link {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .disabled-link:hover {
+            transform: none !important;
+            box-shadow: none !important;
         }
     </style>
 </head>
@@ -184,6 +228,38 @@ verificarRol(['superusuario','coordinador','orientador','rectoria','gerencia','d
                         <p class="card-text mb-4">Acceso al correo electrónico institucional</p>
                         <a href="https://www.formarinnovar.com:2096/" target="_blank" class="btn btn-card external-link">
                             <i class="fas fa-external-link-alt me-1"></i> Acceder
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- NUEVA TARJETA: Información Institucional -->
+            <div class="col-md-4">
+                <div class="card h-100 card-4">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-landmark"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Información Institucional</h5>
+                        <p class="card-text mb-4">Documentos institucionales</p>
+                        <a href="#" class="btn btn-card disabled-link" onclick="return false;">
+                            <i class="fas fa-info-circle me-1"></i> Próximamente
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- NUEVA TARJETA: Horarios -->
+            <div class="col-md-4">
+                <div class="card h-100 card-5">
+                    <div class="card-body text-center p-4">
+                        <div class="card-icon">
+                            <i class="fas fa-clock"></i>
+                        </div>
+                        <h5 class="card-title mb-3">Horarios</h5>
+                        <p class="card-text mb-4">Consulta y gestión de horarios académicos</p>
+                        <a href="#" class="btn btn-card disabled-link" onclick="return false;">
+                            <i class="fas fa-calendar-alt me-1"></i> Próximamente
                         </a>
                     </div>
                 </div>

@@ -99,14 +99,19 @@ if (!$materia_seleccionada && count($materias_dia) > 0) {
 $estudiantes = [];
 if (!$es_fin_de_semana && $materia_seleccionada) {
     $sql_estudiantes = "SELECT e.id, e.nombre_completo, e.username,
-                       IFNULL(a.asistio, 'Pendiente') as estado_asistencia,  -- Cambiado de 'No' a 'Pendiente'
+                       IFNULL(a.asistio, 'Pendiente') as estado_asistencia,
                        a.observaciones,
                        n.tipo_novedad_id,
                        tn.nombre as tipo_novedad,
                        n.mensaje as mensaje_novedad,
-                       n.archivo_adjunto,
+                       n.anexo_novedad,  -- CAMBIADO: archivo_adjunto -> anexo_novedad
                        n.nombre_acudiente,
                        n.telefono_acudiente,
+                       n.id_acudiente,  -- AGREGADO: Nuevo campo
+                       n.hora_ingreso,  -- AGREGADO: Nuevo campo
+                       n.hora_salida,   -- AGREGADO: Nuevo campo
+                       n.persona_recoge, -- AGREGADO: Nuevo campo
+                       n.id_persona_recoge, -- AGREGADO: Nuevo campo
                        n.creado_en as fecha_novedad
                        FROM gf_estudiantes e 
                        INNER JOIN gf_inscripciones i ON e.id = i.estudiante_id 
@@ -551,37 +556,58 @@ unset($_SESSION['mensaje_exito'], $_SESSION['mensaje_error']);
                                         <small class="text-muted d-block">Tiene novedad registrada</small>
                                     <?php endif; ?>
                                 </td>
-                                <td>
-                                    <input type="text" class="form-control form-control-sm" 
-                                           name="observaciones[<?php echo $estudiante['id']; ?>]"
-                                           placeholder="Observaciones..."
-                                           value="<?php 
-                                               if ($estudiante['tipo_novedad']) {
-                                                   echo 'NOVEDAD: ' . htmlspecialchars($estudiante['tipo_novedad']);
-                                                   if ($estudiante['mensaje_novedad']) {
-                                                       echo ' - ' . htmlspecialchars($estudiante['mensaje_novedad']);
-                                                   }
-                                                   if ($estudiante['nombre_acudiente']) {
-                                                       echo ' (Acudiente: ' . htmlspecialchars($estudiante['nombre_acudiente']);
-                                                       if ($estudiante['telefono_acudiente']) {
-                                                           echo ' - ' . htmlspecialchars($estudiante['telefono_acudiente']);
-                                                       }
-                                                       echo ')';
-                                                   }
-                                               } else {
-                                                   echo htmlspecialchars($estudiante['observaciones'] ?? '');
-                                               }
-                                           ?>"
-                                           <?php echo $estudiante['tipo_novedad'] ? 'readonly' : ''; ?>>
-                                    
-                                    <?php if ($estudiante['tipo_novedad']): ?>
-                                        <!-- Botón para ver detalles de la novedad -->
-                                        <button type="button" class="btn btn-sm btn-outline-info mt-1" 
-                                                onclick="mostrarDetallesNovedad(<?php echo $estudiante['id']; ?>)">
-                                            <i class="fas fa-info-circle me-1"></i>Ver detalles
-                                        </button>
-                                    <?php endif; ?>
-                                </td>
+<td>
+    <input type="text" class="form-control form-control-sm" 
+           name="observaciones[<?php echo $estudiante['id']; ?>]"
+           placeholder="Observaciones..."
+           value="<?php 
+               if ($estudiante['tipo_novedad']) {
+                   $obs = 'NOVEDAD: ' . htmlspecialchars($estudiante['tipo_novedad']);
+                   if ($estudiante['mensaje_novedad']) {
+                       $obs .= ' - ' . htmlspecialchars($estudiante['mensaje_novedad']);
+                   }
+                   if ($estudiante['nombre_acudiente']) {
+                       $obs .= ' (Acudiente: ' . htmlspecialchars($estudiante['nombre_acudiente']);
+                       if ($estudiante['id_acudiente']) {
+                           $obs .= ' - Doc: ' . htmlspecialchars($estudiante['id_acudiente']);
+                       }
+                       if ($estudiante['telefono_acudiente']) {
+                           $obs .= ' - Tel: ' . htmlspecialchars($estudiante['telefono_acudiente']);
+                       }
+                       $obs .= ')';
+                   }
+                   
+                   // Agregar información de horas si existen
+                   if ($estudiante['hora_ingreso']) {
+                       $hora = substr($estudiante['hora_ingreso'], 0, 5);
+                       $obs .= ' | Hora ingreso: ' . $hora;
+                   }
+                   if ($estudiante['hora_salida']) {
+                       $hora = substr($estudiante['hora_salida'], 0, 5);
+                       $obs .= ' | Hora salida: ' . $hora;
+                   }
+                   if ($estudiante['persona_recoge']) {
+                       $obs .= ' | Recoge: ' . htmlspecialchars($estudiante['persona_recoge']);
+                       if ($estudiante['id_persona_recoge']) {
+                           $obs .= ' (Doc: ' . htmlspecialchars($estudiante['id_persona_recoge']) . ')';
+                       }
+                   }
+                   
+                   echo $obs;
+               } else {
+                   echo htmlspecialchars($estudiante['observaciones'] ?? '');
+               }
+           ?>"
+           <?php echo $estudiante['tipo_novedad'] ? 'readonly' : ''; ?>>
+    
+    <?php if ($estudiante['tipo_novedad']): ?>
+        <!-- Botón para ver detalles de la novedad -->
+        <button type="button" class="btn btn-sm btn-outline-info mt-1" 
+                onclick="mostrarDetallesNovedad(<?php echo $estudiante['id']; ?>)">
+            <i class="fas fa-info-circle me-1"></i>Ver detalles
+        </button>
+    <?php endif; ?>
+</td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -702,93 +728,131 @@ unset($_SESSION['mensaje_exito'], $_SESSION['mensaje_error']);
             });
         }
 
-        // Función para mostrar detalles de novedad
-        function mostrarDetallesNovedad(estudianteId) {
-            const estudiantes = <?php echo json_encode($estudiantes); ?>;
-            const estudiante = estudiantes.find(e => e.id == estudianteId);
+// Función para mostrar detalles de novedad
+function mostrarDetallesNovedad(estudianteId) {
+    const estudiantes = <?php echo json_encode($estudiantes); ?>;
+    const estudiante = estudiantes.find(e => e.id == estudianteId);
+    
+    if (estudiante && estudiante.tipo_novedad) {
+        let fechaNovedad = 'No disponible';
+        if (estudiante.fecha_novedad) {
+            const fecha = new Date(estudiante.fecha_novedad);
+            fechaNovedad = fecha.toLocaleDateString('es-ES', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+        
+        // Formatear horas si existen
+        let hora_ingreso = '';
+        let hora_salida = '';
+        
+        if (estudiante.hora_ingreso) {
+            hora_ingreso = estudiante.hora_ingreso.substring(0, 5);
+        }
+        
+        if (estudiante.hora_salida) {
+            hora_salida = estudiante.hora_salida.substring(0, 5);
+        }
+        
+        let contenido = `
+            <div class="mb-3">
+                <strong>Tipo de Novedad:</strong>
+                <span class="badge bg-warning">${estudiante.tipo_novedad}</span>
+            </div>
             
-            if (estudiante && estudiante.tipo_novedad) {
-                let fechaNovedad = 'No disponible';
-                if (estudiante.fecha_novedad) {
-                    const fecha = new Date(estudiante.fecha_novedad);
-                    fechaNovedad = fecha.toLocaleDateString('es-ES', {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                    });
-                }
-                
-                let contenido = `
-                    <div class="mb-3">
-                        <strong>Tipo de Novedad:</strong>
-                        <span class="badge bg-warning">${estudiante.tipo_novedad}</span>
+            <div class="mb-3">
+                <strong>Fecha de Reporte:</strong><br>
+                ${fechaNovedad}
+            </div>
+            
+            <div class="mb-3">
+                <strong>Acudiente:</strong><br>
+                ${estudiante.nombre_acudiente || 'No especificado'}
+                ${estudiante.id_acudiente ? `<div class="mt-1"><small class="text-muted">Documento: ${estudiante.id_acudiente}</small></div>` : ''}
+            </div>
+            
+            <div class="mb-3">
+                <strong>Teléfono:</strong><br>
+                ${estudiante.telefono_acudiente || 'No especificado'}
+            </div>
+            
+            ${hora_ingreso ? `
+                <div class="mb-3">
+                    <strong>Hora de Ingreso:</strong><br>
+                    <span class="badge bg-info">${hora_ingreso}</span>
+                </div>
+            ` : ''}
+            
+            ${hora_salida ? `
+                <div class="mb-3">
+                    <strong>Hora de Salida:</strong><br>
+                    <span class="badge bg-warning">${hora_salida}</span>
+                </div>
+            ` : ''}
+            
+            ${estudiante.persona_recoge ? `
+                <div class="mb-3">
+                    <strong>Persona que Recoge:</strong><br>
+                    ${estudiante.persona_recoge}
+                    ${estudiante.id_persona_recoge ? `<div class="mt-1"><small class="text-muted">Documento: ${estudiante.id_persona_recoge}</small></div>` : ''}
+                </div>
+            ` : ''}
+        `;
+        
+        if (estudiante.mensaje_novedad) {
+            contenido += `
+                <div class="mb-3">
+                    <strong>Mensaje:</strong><br>
+                    <div class="border rounded p-3 bg-light mt-2">
+                        ${estudiante.mensaje_novedad.replace(/\n/g, '<br>')}
                     </div>
-                    
+                </div>
+            `;
+        }
+        
+        // CAMBIADO: archivo_adjunto -> anexo_novedad
+        if (estudiante.anexo_novedad) {
+            const extension = estudiante.anexo_novedad.split('.').pop().toLowerCase();
+            const esImagen = ['jpg', 'jpeg', 'png', 'gif'].includes(extension);
+            
+            if (esImagen) {
+                contenido += `
                     <div class="mb-3">
-                        <strong>Fecha de Reporte:</strong><br>
-                        ${fechaNovedad}
-                    </div>
-                    
-                    <div class="mb-3">
-                        <strong>Acudiente:</strong><br>
-                        ${estudiante.nombre_acudiente || 'No especificado'}
-                    </div>
-                    
-                    <div class="mb-3">
-                        <strong>Teléfono:</strong><br>
-                        ${estudiante.telefono_acudiente || 'No especificado'}
+                        <strong>Imagen Adjunta:</strong><br>
+                        <img src="descargar_archivo.php?archivo=${estudiante.anexo_novedad}&vista=1" 
+                             class="img-fluid mt-2 border rounded" 
+                             style="max-height: 300px;"
+                             alt="Documento médico">
+                        <br>
+                        <a href="descargar_archivo.php?archivo=${estudiante.anexo_novedad}" 
+                           class="btn btn-sm btn-outline-primary mt-2">
+                            <i class="fas fa-download me-1"></i>Descargar
+                        </a>
                     </div>
                 `;
-                
-                if (estudiante.mensaje_novedad) {
-                    contenido += `
-                        <div class="mb-3">
-                            <strong>Mensaje:</strong><br>
-                            ${estudiante.mensaje_novedad}
-                        </div>
-                    `;
-                }
-                
-                if (estudiante.archivo_adjunto) {
-                    const extension = estudiante.archivo_adjunto.split('.').pop().toLowerCase();
-                    const esImagen = ['jpg', 'jpeg', 'png', 'gif'].includes(extension);
-                    
-                    if (esImagen) {
-                        contenido += `
-                            <div class="mb-3">
-                                <strong>Imagen Adjunta:</strong><br>
-                                <img src="descargar_archivo.php?archivo=${estudiante.archivo_adjunto}&vista=1" 
-                                     class="img-fluid mt-2 border rounded" 
-                                     style="max-height: 300px;"
-                                     alt="Documento médico">
-                                <br>
-                                <a href="descargar_archivo.php?archivo=${estudiante.archivo_adjunto}" 
-                                   class="btn btn-sm btn-outline-primary mt-2">
-                                    <i class="fas fa-download me-1"></i>Descargar
-                                </a>
-                            </div>
-                        `;
-                    } else {
-                        contenido += `
-                            <div class="mb-3">
-                                <strong>Archivo Adjunto:</strong><br>
-                                <a href="descargar_archivo.php?archivo=${estudiante.archivo_adjunto}" 
-                                   class="btn btn-sm btn-outline-primary">
-                                    <i class="fas fa-download me-1"></i>Descargar archivo
-                                </a>
-                            </div>
-                        `;
-                    }
-                }
-                
-                document.getElementById('detallesNovedad').innerHTML = contenido;
-                
-                const modal = new bootstrap.Modal(document.getElementById('modalNovedad'));
-                modal.show();
+            } else {
+                contenido += `
+                    <div class="mb-3">
+                        <strong>Archivo Adjunto:</strong><br>
+                        <a href="descargar_archivo.php?archivo=${estudiante.anexo_novedad}" 
+                           class="btn btn-sm btn-outline-primary">
+                            <i class="fas fa-download me-1"></i>Descargar archivo
+                        </a>
+                    </div>
+                `;
             }
         }
+        
+        document.getElementById('detallesNovedad').innerHTML = contenido;
+        
+        const modal = new bootstrap.Modal(document.getElementById('modalNovedad'));
+        modal.show();
+    }
+}
 
         // Inicializar estados al cargar la página
         document.addEventListener('DOMContentLoaded', function() {

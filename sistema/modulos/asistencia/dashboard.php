@@ -219,6 +219,17 @@ $es_docente = ($rol == 'docente');
             transform: translateY(20px);
             transition: opacity 0.5s, transform 0.5s;
         }
+        
+        /* Nuevo: Para centrar la única tarjeta en la segunda fila */
+        .single-card-container {
+            display: flex;
+            justify-content: center;
+        }
+        
+        .single-card {
+            max-width: 600px;
+            width: 100%;
+        }
     </style>
 </head>
 <body>
@@ -299,12 +310,11 @@ $es_docente = ($rol == 'docente');
             </div>
         </div>
         
-        <!-- Segunda fila de 2 tarjetas (SOLO para NO docentes) -->
+        <!-- Segunda fila - SOLO para NO docentes, ahora solo la tarjeta de Reportes de Asistencia -->
         <?php if (!$es_docente): ?>
-        <div class="row g-4">
-            <!-- Reportes de Asistencia -->
+        <div class="row g-4 single-card-container">
             <div class="col-md-6">
-                <div class="card h-100 card-4 fade-in">
+                <div class="card h-100 card-4 fade-in single-card">
                     <div class="card-body text-center p-4">
                         <div class="card-icon">
                             <i class="fas fa-chart-line"></i>
@@ -320,25 +330,6 @@ $es_docente = ($rol == 'docente');
                     </div>
                 </div>
             </div>
-            
-            <!-- Reportes de Justificaciones -->
-            <div class="col-md-6">
-                <div class="card h-100 card-3 fade-in">
-                    <div class="card-body text-center p-4">
-                        <div class="card-icon">
-                            <i class="fas fa-file-alt"></i>
-                        </div>
-                        <h5 class="card-title mb-3">Reportes de Justificaciones</h5>
-                        <p class="card-text mb-4">
-                            Revisa todos los reportes de novedades y justificaciones 
-                            enviados por los acudientes.
-                        </p>
-                        <a href="reportes_admin.php" class="btn btn-card">
-                            <i class="fas fa-search me-1"></i> Ver Reportes
-                        </a>
-                    </div>
-                </div>
-            </div>
         </div>
         
         <!-- Si es docente, mostrar mensaje -->
@@ -350,7 +341,7 @@ $es_docente = ($rol == 'docente');
                     <h5>Opciones de Reportes Complejos</h5>
                     <p class="mb-0">
                         Como docente, tienes acceso a las funciones básicas de asistencia.<br>
-                        Los reportes avanzados están disponibles para coordinadores y administradores.
+                        Los reportes avanzados están disponibles para coordinadores y administradores en sus dashboards principales.
                     </p>
                 </div>
             </div>

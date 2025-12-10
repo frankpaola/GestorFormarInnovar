@@ -5,7 +5,7 @@ require_once CORE_DIR . 'auth.php';
 require_once CORE_DIR . 'db.php';
 require_once CORE_DIR . 'sedes.php';
 
-verificarRol(['superusuario','coordinador','rectoria','gerencia','secretaria']);
+verificarRol(['superusuario','coordinador','rectoria','gerencia','orientador']);
 
 $rol = isset($_SESSION['rol']) ? $_SESSION['rol'] : 'superusuario';
 $usuario_id = isset($_SESSION['usuario_id']) ? $_SESSION['usuario_id'] : null;
@@ -17,8 +17,8 @@ if (strpos($sede_usuario, 'Girardot') !== false) {
     $ciudad = 'Girardot';
 }
 
-// Obtener filtros
-$fecha = $_GET['fecha'] ?? date('Y-m-d');
+// Obtener filtros - FECHA VACÍA POR DEFECTO
+$fecha = $_GET['fecha'] ?? '';
 $tipo_novedad = $_GET['tipo_novedad'] ?? 'todos';
 $grado = $_GET['grado'] ?? '';
 $nombre_estudiante = $_GET['nombre_estudiante'] ?? '';
@@ -37,6 +37,7 @@ if (!empty($grado)) {
     $params[] = $grado;
 }
 
+// SOLO FILTRAR POR FECHA SI SE ESPECIFICA
 if (!empty($fecha)) {
     $where[] = "n.fecha_novedad = ?";
     $params[] = $fecha;
@@ -59,7 +60,7 @@ $sql = "SELECT n.*,
         LEFT JOIN as_tipos_novedad tn ON n.tipo_novedad_id = tn.id
         LEFT JOIN gf_estudiantes e ON n.estudiante_id = e.id
         WHERE $where_clause
-        ORDER BY n.creado_en DESC";
+        ORDER BY n.fecha_novedad DESC, n.creado_en DESC";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -149,6 +150,21 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
         .estudiante-con-novedad:hover {
             background-color: #fef3cd !important;
         }
+        
+        .badge-tipo {
+            font-size: 0.75rem;
+            padding: 0.25rem 0.5rem;
+        }
+        
+        .badge-inasistencia { background-color: #ef4444 !important; }
+        .badge-llegada { background-color: #f59e0b !important; }
+        .badge-retiro { background-color: #8b5cf6 !important; }
+        .badge-incapacidad { background-color: #10b981 !important; }
+        .badge-otras { background-color: #6b7280 !important; }
+        
+        .small-text {
+            font-size: 0.85rem;
+        }
     </style>
 </head>
 <body>
@@ -176,6 +192,17 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
                         <span class="badge bg-light text-dark">
                             <i class="fas fa-map-marker-alt me-1"></i><?php echo $ciudad; ?>
                         </span>
+                        <?php if (!empty($fecha)): ?>
+                        <span class="badge bg-info text-white ms-2">
+                            <i class="fas fa-calendar-day me-1"></i>
+                            <?php echo date('d/m/Y', strtotime($fecha)); ?>
+                        </span>
+                        <?php else: ?>
+                        <span class="badge bg-success text-white ms-2">
+                            <i class="fas fa-calendar-alt me-1"></i>
+                            Todas las fechas
+                        </span>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div>
@@ -193,6 +220,7 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Fecha</label>
                     <input type="date" class="form-control" name="fecha" value="<?php echo $fecha; ?>">
+                    <small class="text-muted">Dejar vacío para ver todas</small>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Tipo de Novedad</label>
@@ -273,30 +301,43 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($reportes as $index => $reporte): ?>
+                            <?php foreach ($reportes as $index => $reporte): 
+                                // Determinar clase del badge según tipo de novedad
+                                $badge_class = 'badge-secondary';
+                                switch(strtolower($reporte['tipo_novedad_nombre'])) {
+                                    case 'inasistencia': $badge_class = 'badge-inasistencia'; break;
+                                    case 'llegada tarde': $badge_class = 'badge-llegada'; break;
+                                    case 'retiro durante la jornada': $badge_class = 'badge-retiro'; break;
+                                    case 'incapacidad': $badge_class = 'badge-incapacidad'; break;
+                                    case 'otras': $badge_class = 'badge-otras'; break;
+                                }
+                            ?>
                             <tr class="estudiante-con-novedad">
                                 <td class="fw-bold"><?php echo $index + 1; ?></td>
                                 <td>
                                     <div class="d-flex align-items-center">
                                         <?php echo htmlspecialchars($reporte['estudiante_nombre']); ?>
-                                        <span class="badge novedad-badge ms-2">
-                                            <i class="fas fa-exclamation-circle me-1"></i>
-                                            <?php echo htmlspecialchars($reporte['tipo_novedad_nombre']); ?>
-                                        </span>
                                     </div>
-                                    <small class="text-muted"><?php echo htmlspecialchars($reporte['estudiante_username']); ?></small>
+                                    <small class="text-muted">ID: <?php echo htmlspecialchars($reporte['estudiante_username']); ?></small>
                                 </td>
                                 <td>
                                     <span class="badge bg-secondary"><?php echo htmlspecialchars($reporte['grado_estudiante']); ?></span>
                                 </td>
                                 <td>
-                                    <?php echo htmlspecialchars($reporte['tipo_novedad_nombre']); ?>
+                                    <span class="badge badge-tipo <?php echo $badge_class; ?>">
+                                        <?php echo htmlspecialchars($reporte['tipo_novedad_nombre']); ?>
+                                    </span>
                                 </td>
                                 <td>
                                     <?php echo date('d/m/Y', strtotime($reporte['fecha_novedad'])); ?>
                                 </td>
                                 <td>
                                     <?php echo htmlspecialchars($reporte['nombre_acudiente']); ?>
+                                    <?php if ($reporte['id_acudiente']): ?>
+                                        <div class="small-text text-muted">
+                                            Doc: <?php echo htmlspecialchars($reporte['id_acudiente']); ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <?php echo htmlspecialchars($reporte['telefono_acudiente']); ?>
@@ -316,9 +357,9 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
         </div>
     </div>
 
-    <!-- Modal para detalles del reporte - Mismo estilo que seguimiento_asistencia.php -->
+    <!-- Modal para detalles del reporte -->
     <div class="modal fade" id="modalDetalles" tabindex="-1" aria-labelledby="modalDetallesLabel" aria-hidden="true">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header bg-warning text-dark">
                     <h5 class="modal-title" id="modalDetallesLabel">
@@ -338,42 +379,73 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        // Función para mostrar detalles del reporte
-        function mostrarDetallesReporte(reporteId) {
-            fetch(`obtener_detalles_reporte.php?id=${reporteId}`)
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        const reporte = data.reporte;
-                        
-                        // Formatear la fecha
-                        let fechaNovedad = 'No disponible';
-                        if (reporte.fecha_novedad) {
-                            const fecha = new Date(reporte.fecha_novedad);
-                            fechaNovedad = fecha.toLocaleDateString('es-ES', {
-                                year: 'numeric',
-                                month: 'long',
-                                day: 'numeric'
-                            });
-                        }
-                        
-                        let fechaReporte = 'No disponible';
-                        if (reporte.creado_en) {
-                            const fecha = new Date(reporte.creado_en);
-                            fechaReporte = fecha.toLocaleDateString('es-ES', {
-                                year: 'numeric',
-                                month: 'long',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit'
-                            });
-                        }
-                        
-                        let contenido = `
+// Función para mostrar detalles del reporte
+function mostrarDetallesReporte(reporteId) {
+    fetch(`obtener_detalles_reporte.php?id=${reporteId}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                const reporte = data.reporte;
+                
+                // Formatear fechas
+                let fechaNovedad = 'No disponible';
+                if (reporte.fecha_novedad) {
+                    const fecha = new Date(reporte.fecha_novedad);
+                    fechaNovedad = fecha.toLocaleDateString('es-ES', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                    });
+                }
+                
+                let fechaReporte = 'No disponible';
+                if (reporte.creado_en) {
+                    const fecha = new Date(reporte.creado_en);
+                    fechaReporte = fecha.toLocaleDateString('es-ES', {
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+                }
+                
+                // Formatear horas CORRECTAMENTE - usar solo la hora de la base de datos
+                let hora_ingreso = '';
+                let hora_salida = '';
+                
+                if (reporte.hora_ingreso) {
+                    // La hora ya viene en formato HH:MM:SS, solo extraer HH:MM
+                    hora_ingreso = reporte.hora_ingreso.substring(0, 5);
+                }
+                
+                if (reporte.hora_salida) {
+                    // La hora ya viene en formato HH:MM:SS, solo extraer HH:MM
+                    hora_salida = reporte.hora_salida.substring(0, 5);
+                }
+                
+                // Determinar color del badge según tipo
+                let badgeClass = 'bg-secondary';
+                let tipoNombre = reporte.tipo_novedad_nombre || 'Desconocido';
+                switch(tipoNombre.toLowerCase()) {
+                    case 'inasistencia': badgeClass = 'bg-danger'; break;
+                    case 'llegada tarde': badgeClass = 'bg-warning'; break;
+                    case 'retiro durante la jornada': badgeClass = 'bg-purple'; break;
+                    case 'incapacidad': badgeClass = 'bg-success'; break;
+                    case 'otras': badgeClass = 'bg-secondary'; break;
+                }
+                
+                // Construir contenido del modal
+                let contenido = `
+                    <div class="row">
+                        <div class="col-md-6">
                             <div class="mb-3">
                                 <strong>Estudiante:</strong><br>
                                 ${reporte.estudiante_nombre}
-                                <small class="text-muted d-block">${reporte.estudiante_username}</small>
+                                <div class="mt-1">
+                                    <small class="text-muted">ID: ${reporte.estudiante_username}</small>
+                                </div>
                             </div>
                             
                             <div class="mb-3">
@@ -382,93 +454,115 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
                             </div>
                             
                             <div class="mb-3">
-                                <strong>Tipo de Novedad:</strong><br>
-                                <span class="badge bg-warning">${reporte.tipo_novedad_nombre}</span>
-                            </div>
-                            
-                            <div class="mb-3">
-                                <strong>Fecha de Novedad:</strong><br>
-                                ${fechaNovedad}
-                            </div>
-                            
-                            <div class="mb-3">
                                 <strong>Acudiente:</strong><br>
                                 ${reporte.nombre_acudiente || 'No especificado'}
+                                ${reporte.id_acudiente ? `<div class="mt-1"><small class="text-muted">Documento: ${reporte.id_acudiente}</small></div>` : ''}
                             </div>
                             
                             <div class="mb-3">
                                 <strong>Teléfono:</strong><br>
-                                ${reporte.telefono_acudiente || 'No especificado'}
+                                <i class="fas fa-phone text-primary"></i> ${reporte.telefono_acudiente || 'No especificado'}
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <strong>Tipo de Novedad:</strong><br>
+                                <span class="badge ${badgeClass}">${tipoNombre}</span>
                             </div>
                             
                             <div class="mb-3">
-                                <strong>Mensaje:</strong><br>
-                                <div class="alert alert-light border">${reporte.mensaje || 'Sin mensaje'}</div>
+                                <strong>Fecha para aplicar la novedad:</strong><br>
+                                ${fechaNovedad}
                             </div>
                             
+                            ${hora_ingreso ? `
+                                <div class="mb-3">
+                                    <strong>Hora de Ingreso:</strong><br>
+                                    <span class="badge bg-info">${hora_ingreso}</span>
+                                </div>
+                            ` : ''}
+                            
+                            ${hora_salida ? `
+                                <div class="mb-3">
+                                    <strong>Hora de Salida:</strong><br>
+                                    <span class="badge bg-warning">${hora_salida}</span>
+                                </div>
+                            ` : ''}
+                            
+                            ${reporte.persona_recoge ? `
+                                <div class="mb-3">
+                                    <strong>Persona que Recoge:</strong><br>
+                                    ${reporte.persona_recoge}
+                                    ${reporte.id_persona_recoge ? `<div class="mt-1"><small class="text-muted">Documento: ${reporte.id_persona_recoge}</small></div>` : ''}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="mb-3">
+                                <strong>Mensaje o Razón:</strong><br>
+                                <div class="border rounded p-3 bg-light mt-2">
+                                    ${reporte.mensaje ? reporte.mensaje.replace(/\n/g, '<br>') : '<em class="text-muted">Sin mensaje adicional</em>'}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
                             <div class="mb-3">
                                 <strong>Código de Novedad:</strong><br>
-                                <code>${reporte.codigo_novedad}</code>
+                                <code class="text-primary">${reporte.codigo_novedad}</code>
                             </div>
                             
                             <div class="mb-3">
                                 <strong>Fecha de Reporte:</strong><br>
                                 ${fechaReporte}
                             </div>
-                        `;
+                        </div>
                         
-                        // Agregar archivo adjunto si existe
-                        if (reporte.archivo_adjunto) {
-                            const extension = reporte.archivo_adjunto.split('.').pop().toLowerCase();
-                            const esImagen = ['jpg', 'jpeg', 'png', 'gif'].includes(extension);
-                            
-                            contenido += `
+                        <div class="col-md-6">
+                            ${reporte.anexo_novedad ? `
                                 <div class="mb-3">
-                                    <strong>Archivo Adjunto:</strong><br>
-                            `;
-                            
-                            if (esImagen) {
-                                contenido += `
-                                    <img src="descargar_archivo.php?archivo=${reporte.archivo_adjunto}&vista=1" 
-                                         class="img-fluid mt-2 border rounded" 
-                                         style="max-height: 300px;"
-                                         alt="Documento adjunto">
-                                    <br>
-                                    <a href="descargar_archivo.php?archivo=${reporte.archivo_adjunto}" 
+                                    <strong>Anexo Adjunto:</strong><br>
+                                    <a href="descargar_archivo.php?archivo=${reporte.anexo_novedad}" 
                                        class="btn btn-sm btn-outline-primary mt-2">
-                                        <i class="fas fa-download me-1"></i>Descargar
-                                    </a>
-                                `;
-                            } else {
-                                contenido += `
-                                    <div class="alert alert-info">
-                                        <i class="fas fa-file me-2"></i>Archivo adjunto disponible
-                                    </div>
-                                    <a href="descargar_archivo.php?archivo=${reporte.archivo_adjunto}" 
-                                       class="btn btn-sm btn-outline-primary">
                                         <i class="fas fa-download me-1"></i>Descargar archivo
                                     </a>
-                                `;
-                            }
-                            
-                            contenido += `
                                 </div>
-                            `;
-                        }
-                        
-                        document.getElementById('detallesReporte').innerHTML = contenido;
-                        
-                        const modal = new bootstrap.Modal(document.getElementById('modalDetalles'));
-                        modal.show();
-                    } else {
-                        alert('Error al cargar los detalles del reporte');
-                    }
-                })
-                .catch(error => {
-                    console.error('Error:', error);
-                    alert('Error al cargar los detalles del reporte');
-                });
-        }
+                            ` : ''}
+                            
+                            <div class="mb-3">
+                                <strong>Aceptaciones:</strong><br>
+                                <div class="mt-2">
+                                    <span class="badge ${reporte.acepto_condiciones ? 'bg-success' : 'bg-secondary'} me-2">
+                                        ${reporte.acepto_condiciones ? '✓ Condiciones Aceptadas' : 'Condiciones'}
+                                    </span>
+                                    <span class="badge ${reporte.acepto_habeas_data ? 'bg-success' : 'bg-secondary'}">
+                                        ${reporte.acepto_habeas_data ? '✓ Habeas Data Aceptado' : 'Habeas Data'}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                document.getElementById('detallesReporte').innerHTML = contenido;
+                
+                const modal = new bootstrap.Modal(document.getElementById('modalDetalles'));
+                modal.show();
+            } else {
+                alert('Error al cargar los detalles del reporte');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Error al cargar los detalles del reporte');
+        });
+}
 
         // AUTO-SUBMIT cuando cambia la fecha
         document.querySelector('input[name="fecha"]').addEventListener('change', function() {
@@ -492,6 +586,16 @@ $grados = $stmt_grados->fetchAll(PDO::FETCH_COLUMN);
                 this.form.submit();
             }
         });
+
+        // Agregar clase CSS para badge morado si no existe
+        if (!document.querySelector('style[data-badge-purple]')) {
+            const style = document.createElement('style');
+            style.setAttribute('data-badge-purple', 'true');
+            style.textContent = `
+                .bg-purple { background-color: #8b5cf6 !important; }
+            `;
+            document.head.appendChild(style);
+        }
     </script>
 </body>
 </html>
